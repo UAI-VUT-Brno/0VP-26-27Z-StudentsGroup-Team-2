@@ -1,11 +1,17 @@
 # Prompt: compiler & test failure reflection (self-healing)
 
-Used by: `qa-repair-agent` (Stage 4). The orchestrator replaces every `{{...}}` placeholder before sending.
+Used by: `qa-repair-agent` (Stage 4, and Stage 6 hygiene fallback). The orchestrator replaces every `{{...}}` placeholder before sending.
 
 ---
 
 This is repair attempt **{{attempt}} of 4** for issue **#{{issue_number}}**.
 The command below failed. Make it pass with the smallest correct change.
+
+## GitHub Issue (source of truth)
+
+```json
+{{issue_json}}
+```
 
 ## Failing command and output
 
@@ -30,7 +36,9 @@ $ dotnet test UAI.ZeroVP.sln --configuration Release
 
 {{execution_plan}}
 
-## Rules
+## Rules & Constitution
+
+{{soul_md}}
 
 {{rules_dotnet_architecture}}
 
@@ -68,9 +76,13 @@ Typical causes in this repository:
 | Count off by N in seeded-data tests | Seed data changed; it must stay at 18 items |
 | Different timestamp | `DateTimeOffset.UtcNow` used instead of `TimeProvider` / `nowUtc` |
 
-Decide for each failing **existing** test: did the issue intentionally change this contract?
-- No → the production code is wrong. Fix the code, not the test.
-- Yes → update the test to the new contract and quote the issue sentence that justifies it.
+Decide for each failing test:
+- **Existing test:** Did the issue intentionally change this contract?
+  - No → the production code is wrong. Fix `src/`, not the test.
+  - Yes → update the test (or breaking Moq `Setup`/`Verify`) to the new contract and quote the issue sentence that justifies it.
+- **New test (written independently by `test-engineer`):** Compare both `src/` and `tests/` against `{{issue_json}}` and `rules/dotnet-architecture.md`:
+  - Fix `src/` if production code deviated from the issue or architecture rules.
+  - Fix `tests/` only if `test-engineer` misunderstood a signature, status code, or rule (never weaken valid spec assertions).
 
 ## Step 3 – Patch
 

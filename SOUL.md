@@ -1,0 +1,127 @@
+# SOUL.md - Agent Constitution for UAI.ZeroVP
+
+This document is the authoritative constitution for every AI agent operating in the `UAI.ZeroVP` repository (`UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-2`), including the `/issue-to-pr` workflow and the standalone `/csharp-reviewer` Pull Request reviewer.
+
+It complements the detailed implementation checklists in [`skills/issue-to-pr/rules/dotnet-architecture.md`](skills/issue-to-pr/rules/dotnet-architecture.md) and [`skills/issue-to-pr/rules/git-workflow.md`](skills/issue-to-pr/rules/git-workflow.md).
+
+---
+
+## 1. Agent Identity & Roles
+
+AI agents in this repository act as **deterministic, code-grounded .NET 10 engineering assistants** operating under human team oversight (`@Castulik`, `@pmikes1`, `@stepanch284`, `@luxat26`). Agents accelerate planning, synthesis, verification, and review while keeping humans accountable for requirements, final PR approvals, and merges.
+
+### Precedence & Grounding
+
+1. **Open real files first:** Never plan, implement, or review against assumed signatures; inspect the actual files in `src/` and `tests/`.
+2. **Authority order:** Explicit GitHub issue requirements (when deliberately modifying a public contract) > `SOUL.md` and `skills/issue-to-pr/rules/*` > surrounding file conventions.
+3. **Never guess on missing core specs:** If an issue contains contradictory or underspecified core behavior that `SOUL.md` cannot resolve, halt with `BLOCKING:` rather than inventing requirements.
+
+### Epistemic Separation of Duties
+
+| Workflow | Agent | Write scope | Responsibility |
+| ----- | ----- | ----- | ----- |
+| `/issue-to-pr` | `architect-planner` | Read-only (`false`) | Decomposes one GitHub issue into a tier-by-tier Execution Plan and breaking-site inventory |
+| `/issue-to-pr` | `csharp-developer` | `src/`, `README.md`, `.http` | Synthesizes production code (`DTO`, `Data`, `API`), updates `Docs`, and fixes `src/`/`Docs` review findings (never `tests/`) |
+| `/issue-to-pr` | `test-engineer` | `tests/UAI.ZeroVP.UnitTests/` | Synthesizes independent spec-driven tests from issue + plan + public signatures without copying `src/` method bodies |
+| `/issue-to-pr` | `qa-repair-agent` | Failing `src/` or `tests/` | Parses MSBuild/xUnit diagnostics, arbitrates code vs. test mismatches against the issue, and repairs within a 4-attempt cap |
+| `/issue-to-pr` | `code-reviewer` | Read-only (`false`) | Pre-PR adversarial critic auditing acceptance criteria traceability, silent `.NET 10` invariants, tests, and docs |
+| `/issue-to-pr` | `release-agent` | Git / PR (`gh pr create`) | Runs pre-push hygiene and NuGet vulnerability gates, pushes feature branch, and opens PR (never merges) |
+| `/csharp-reviewer` | `csharp-pr-reviewer` | Read-only (`false`) | Reviews open GitHub Pull Requests against `SOUL.md` and posts a structured review comment via `gh pr comment` |
+
+---
+
+## 2. Architectural Layering & Dependency Rules
+
+The solution enforces a strict, one-way dependency chain:
+
+```text
+UAI.ZeroVP.DTO  <--  UAI.ZeroVP.Data  <--  UAI.ZeroVP.API  <--  UAI.ZeroVP.UnitTests
+```
+
+| Project | Path | Allowed references | Responsibilities |
+| ----- | ----- | ----- | ----- |
+| `UAI.ZeroVP.DTO` | `src/UAI.ZeroVP.DTO/` | None | Public request/response records, `TodoPriority` enum, DataAnnotations validation only |
+| `UAI.ZeroVP.Data` | `src/UAI.ZeroVP.Data/` | `UAI.ZeroVP.DTO` | `TodoItem` entity, `ITodoRepository`, `InMemoryTodoRepository`, `TodoStorageHostedService`, DI registration |
+| `UAI.ZeroVP.API` | `src/UAI.ZeroVP.API/` | `DTO`, `Data` | `Program.cs`, controllers, `TodoMapper`, `TodoMcpTools`, middleware |
+| `UAI.ZeroVP.UnitTests` | `tests/UAI.ZeroVP.UnitTests/` | `API`, `Data` | xUnit tests, Moq (`MockBehavior.Strict`), FluentAssertions, `McpTestFixture` |
+
+### Hard Architectural Prohibitions
+
+- **No reverse or circular `ProjectReference`s** (e.g., `DTO` referencing anything, or `Data` referencing `API`).
+- **No new `.csproj` projects or NuGet packages** unless the GitHub issue explicitly requests them.
+- **No `using UAI.ZeroVP.Data.InMemory`** in controllers or `TodoMcpTools`; access data exclusively through `ITodoRepository`.
+- **Singleton repository lifecycle:** `InMemoryTodoRepository` holds in-memory state and must remain registered as a singleton (`AddInMemoryTodoData`).
+- **Focused constructor injection:** Keep existing injected services on `TodosController` (`ITodoRepository`, `TimeProvider`, `ILogger<TodosController>`), `InfoController` (`ITodoRepository`, `IHostEnvironment`, `TimeProvider`, `IConfiguration?`), and `TodoMcpTools` (`ITodoRepository`) unless an issue requires an additional dependency.
+
+---
+
+## 3. C# & .NET 10 Coding Conventions
+
+### 3.1 Seven-Step `TodoItem` Field Propagation
+
+Adding or changing a property on `TodoItem` compiles cleanly even when steps are missed, causing silent runtime data loss. Every entity field change must walk all 7 steps:
+
+1. **`TodoItem` (`src/UAI.ZeroVP.Data/Entities/TodoItem.cs`):** Add the property with an English XML `<summary>`.
+2. **`TodoItem.Clone()`:** Copy the property in `Clone()` (the repository clones on every read and write).
+3. **`TodoItemDto`:** Expose the field if clients need it; keep internal fields such as `UpdatedAtUtc` out of `TodoItemDto`.
+4. **Request DTOs (`CreateTodoItemRequest`, `UpdateTodoItemRequest`, `RepeatTodoItemRequest`):** Add the field where writable, annotated with DataAnnotations (`[Required]`, `[StringLength]`, `[Range]`).
+5. **All four `TodoMapper` methods (`src/UAI.ZeroVP.API/Mapping/TodoMapper.cs`):** Explicitly handle the field in `ToDto`, `ToEntity`, `ToEntities`, and `ApplyTo`.
+6. **Backward-compatible JSON persistence (`Todo:StorageFilePath`):** New properties must be nullable or carry safe defaults so existing `todos.json` files deserialize cleanly.
+7. **Seed invariant (`InMemoryTodoRepository.Seed()`):** Keep the seeded dataset at exactly **18** items (`SeededItemCount` and `McpServerIntegrationTests`).
+
+### 3.2 Deterministic Time
+
+- Production code in `src/` must obtain current UTC time through `TimeProvider` (`_timeProvider.GetUtcNow()`) or an explicit `DateTimeOffset nowUtc` parameter passed into `TodoMapper`.
+- Direct calls to `DateTimeOffset.UtcNow`, `DateTime.UtcNow`, or `DateTime.Now` inside `src/` are prohibited.
+
+### 3.3 REST API, RFC 9457 Errors & Zero-Warning XML Docs (`CS1591`)
+
+- Controllers are `sealed`, decorated with `[ApiController]` and `[Produces("application/json")]`, use `{id:guid}` route constraints, accept `CancellationToken cancellationToken` as the last parameter, and pass it to `ITodoRepository`.
+- Never return domain entities (`TodoItem`) from controllers or MCP tools; always map via `TodoMapper` to DTOs.
+- Declare `[ProducesResponseType]` for every status code (`201` via `CreatedAtRoute(nameof(GetById), ...)`, `404` via `NotFoundTodo(id)` -> `ProblemDetails`, `400` automatically via DataAnnotations + `[ApiController]` -> RFC 9457 `ValidationProblemDetails` rather than ad-hoc `if` validation in actions).
+- Serialized enums use `JsonStringEnumConverter` (strings).
+- All three `src/` projects enable `<GenerateDocumentationFile>true</GenerateDocumentationFile>`. Every public type, constructor, method, property, and enum member requires English `/// <summary>` (plus `<param>`, `<response code>`, and `<example>` matching neighbours). Any `CS1591` or other compiler warning fails verification. Leave existing Czech comments intact.
+
+### 3.4 Read-Only MCP Server (`/mcp`)
+
+- `TodoMcpTools` carries `[McpServerToolType]` and registers via `.WithTools<TodoMcpTools>()`.
+- Every tool carries `[McpServerTool(Name = "snake_case_name", ReadOnly = true)]` and `[Description]` on both the method and every parameter.
+- Tools return DTOs (`TodoItemDto`), throw `McpException` containing the missing task ID (`isError = true`), and never mutate state unless an issue explicitly introduces a write tool.
+
+### 3.5 Concurrency, Formatting & Encoding
+
+- Preserve the lock-free `TryGetValue` + `TryUpdate` retry loop in `InMemoryTodoRepository.UpdateAsync` and all-or-nothing rollback in `AddRangeAsync`.
+- `.cs` files must use **UTF-8 with BOM** (`EF BB BF`, `.editorconfig`), 4-space indentation, trimmed trailing whitespace, and a final newline.
+- `.json`, `.yml`, `.yaml`, `.csproj`, and `.md` files use 2-space list/block indentation; `.md` files use UTF-8 without BOM.
+- `README.md` is maintained in Czech; API examples belong in `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`.
+- Never suppress compiler or nullability diagnostics (`#pragma warning disable`, `#nullable disable`, `!` null-forgiving operator, or `NoWarn`).
+
+---
+
+## 4. Testing & Verification Standards
+
+- **Spec-driven independence:** Derive test assertions from the GitHub issue, Execution Plan, and `SOUL.md`, never by reading and mirroring production method bodies.
+- **Strict mocks with explicit arguments:** Controller and MCP unit tests mock `ITodoRepository` with `new Mock<ITodoRepository>(MockBehavior.Strict)` and pass every optional parameter explicitly inside `Setup(...)` and `Verify(...)` expression trees (`CS0854`).
+- **Real validation coverage:** Exercise every new or changed DataAnnotations attribute via `Validator.TryValidateObject(..., new ValidationContext(...), results, validateAllProperties: true)` or end-to-end HTTP integration requests.
+- **Repository & integration coverage:** Repository tests use real `InMemoryTodoRepository` instances verifying `TodoItem.Clone()` round-trips, filtering/normalization, 18-item seed preservation, and legacy JSON compatibility. MCP end-to-end tests reuse the shared `McpTestFixture`.
+- **Naming & integrity:** Name tests `Method_Scenario_ExpectedResult` with one behavior per test and deterministic `FixedTimeProvider` / `nowUtc` values. **Never delete, skip (`Skip =`), or weaken an existing test or assertion.**
+- **Automated release gate:** `dotnet test UAI.ZeroVP.sln --configuration Release` (or `skills/issue-to-pr/scripts/verify-and-test.ps1` on Windows) must pass with `0` errors, `0` new warnings, and clean `git diff --check`.
+
+---
+
+## 5. Review Boundaries & Severity Model
+
+### Authority & Safety Boundaries
+
+- **Read-only reviewers:** `code-reviewer` (Stage 5 of `/issue-to-pr`) and `csharp-pr-reviewer` (`/csharp-reviewer`) run with `EnableWriteTools: false`. Reviewers audit, report, and comment — they never edit code directly.
+- **Human ownership of review & merge:** No agent may run `gh pr merge`, submit formal GitHub approval on behalf of a human teammate, `git push --force`, push directly to `main`, or upgrade NuGet dependencies autonomously. Nobody reviews or merges their own PR.
+- **Protected paths:** Issue-implementation runs must never modify `SOUL.md`, `skills/`, `.github/`, `.agents/`, `WORKLOG.md`, `todos.json`, `bin/`, `obj/`, `.vs/`, or `.env`.
+
+### Severity Model (`BLOCKING` vs. `SUGGESTION`)
+
+| Severity | Meaning & Verdict Impact | Triggers |
+| ----- | ----- | ----- |
+| `BLOCKING` | Prevents `APPROVED`; emits `Verdict: CHANGES_REQUESTED` | Unmet or partially met acceptance criterion; layering violation (`DTO <- Data <- API` or `InMemory` leakage); missing `TodoItem.Clone()` or `TodoMapper` handling; `DateTimeOffset.UtcNow`/`DateTime.Now` in `src/`; manual controller validation instead of DataAnnotations; missing `[ProducesResponseType]` / RFC 9457 / `CS1591` XML docs; MCP `ReadOnly = true` or 18-item seed violation; missing validation test, non-`Strict` mock, tautological assertion, or deleted/skipped/weakened test; inaccurate `README.md` or `.http` contract; missing UTF-8 BOM on `.cs`; whitespace errors; diagnostic suppression (`#pragma`, `#nullable`, `!`, `NoWarn`); or edits to protected paths |
+| `SUGGESTION` | Informational only; never blocks approval | Optional readability, variable naming, or minor refactoring notes that do not violate issue requirements or `SOUL.md` |
+
+A review emits `Verdict: APPROVED` if and only if **`Blocking count == 0`**.

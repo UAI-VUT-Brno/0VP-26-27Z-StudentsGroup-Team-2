@@ -39,7 +39,7 @@ Staging:
 
 - Stage files by explicit path: `git add <path> ...`. Never use `git add -A`, `git add .` or `git commit -a`.
 - Never commit build output or local state: `bin/`, `obj/`, `.vs/`, `.DS_Store`, `logs/`, `todos.json`, `.env`.
-- Never change `WORKLOG.md` (maintained by the team leader), `.github/workflows/`, `skills/` or `.agents/`.
+- Never change `SOUL.md`, `WORKLOG.md` (maintained by the team leader), `.github/workflows/`, `skills/` or `.agents/`.
 
 ## 3. Formatting (`.editorconfig`)
 

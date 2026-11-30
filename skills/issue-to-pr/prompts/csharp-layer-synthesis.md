@@ -1,35 +1,44 @@
-# Prompt: synthesise one tier of C# code
+# Prompt: synthesise one production or docs tier
 
-Used by: `csharp-developer` (Stage 3, once per tier; Stage 5 for the `Docs` tier).
+Used by: `csharp-developer` (Stage 3a for `DTO`, `Data`, `API`; Stage 3b for `Docs`; Stage 5 for `src/`/`Docs` review fixes).
 The orchestrator replaces every `{{...}}` placeholder before sending.
 
 ---
 
-Implement tier **{{tier}}** of the Execution Plan for issue **#{{issue_number}} – {{issue_title}}**.
-Change only the files listed for this tier. Earlier tiers are already implemented; later tiers are not.
+Implement tier **{{tier}}** (`DTO`, `Data`, `API`, or `Docs`) of the Execution Plan for issue **#{{issue_number}} – {{issue_title}}**.
+Change only the files listed for this tier. (`UnitTests` is implemented separately by `test-engineer` — never edit `tests/`.)
 
 ## Execution Plan
 
 {{execution_plan}}
 
-## Rules
+## Rules & Constitution
+
+{{soul_md}}
 
 {{rules_dotnet_architecture}}
 
-## Build output of the previous tier
+## Isolated build output of the previous tier
 
 ```text
 {{previous_build_output}}
 ```
 
-(Do not fix errors from earlier tiers here – Stage 4 handles them. Only make sure your tier does not depend on them.)
+(In Stage 3a, each production `.csproj` is built in isolation after your edit and must succeed with 0 errors and 0 new warnings before moving to the next tier.)
+
+## Reviewer findings to address
+
+{{review_findings}}
+
+(`none` in Stage 3.)
 
 ## Order of work
 
-Synthesis is strictly **bottom-up**, following the project references:
+Production synthesis is strictly **bottom-up**, following the project references:
 
 ```text
-DTO  ->  Data  ->  API  ->  UnitTests  ->  Docs
+DTO  ->  Data  ->  API        (Stage 3a, isolated .csproj builds)
+Docs                          (Stage 3b, alongside independent UnitTests)
 ```
 
 Before writing, read every file you are going to change and the files of the tier directly below that you consume.
@@ -64,31 +73,20 @@ Go through the list for your tier and tick every item before you return.
       returns `TodoItemDto`, throws `McpException` with the id for a missing task.
 - [ ] No `using UAI.ZeroVP.Data.InMemory` in controllers or MCP tools.
 
-### UnitTests (`tests/UAI.ZeroVP.UnitTests/`)
-
-- [ ] Every *breaking site* from the plan is updated: Moq `Setup`/`Verify` pass every argument explicitly
-      (expression trees cannot use optional arguments → `CS0854`).
-- [ ] New mocks are `MockBehavior.Strict` and have a `Setup` for every repository call the new code makes.
-- [ ] Every test from *New test cases* exists, named `Method_Scenario_ExpectedResult`, one behaviour per test.
-- [ ] Fixed clock in tests that assert timestamps; MCP tests use the shared `McpTestFixture`.
-- [ ] If an MCP tool was added, the tool count in `McpServerIntegrationTests` is updated.
-- [ ] No existing test deleted, skipped or weakened.
-
 ### Docs (`README.md`, `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`)
 
-- [ ] `README.md` (Czech) section *Endpointy* or *MCP Server* describes the new/changed contract.
-- [ ] `.http` file has a runnable example request for every new endpoint.
+- [ ] `README.md` (Czech) section *Endpointy* or *MCP Server* describes the new/changed contract and matches actual route, parameter names and types.
+- [ ] `.http` file has a runnable example request for every new/changed endpoint (including valid and invalid validation cases where appropriate).
 
 ## Common pitfalls (check them explicitly)
 
 | Pitfall | Symptom | Prevention |
 | ----- | ----- | ----- |
 | Property not copied in `Clone()` | Value is lost after save/read, test sees `null` | Add the property to `Clone()` in the same edit |
-| Moq setup not updated after a signature change | `CS0854` or `MockException` | Update every breaking site listed in the plan |
 | Missing XML comment on a public member | `CS1591` warning = failed build | Comment every public type/member you add |
-| `DateTimeOffset.UtcNow` in `src/` | Non-deterministic tests | Use `TimeProvider` / `nowUtc` |
+| `DateTimeOffset.UtcNow` in `src/` | Non-deterministic tests / review rejection | Use `TimeProvider` / `nowUtc` |
 | File saved without BOM | Diacritics broken, release gate fails | New `.cs` files start with UTF-8 BOM |
-| Wrong status code (`200` instead of `201`/`204`) | Integration assertions fail | Follow the HTTP contract table |
+| Wrong status code (`200` instead of `201`/`204`) | Independent tests fail | Follow the HTTP contract table |
 
 ## Output
 

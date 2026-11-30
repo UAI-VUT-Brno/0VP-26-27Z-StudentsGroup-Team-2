@@ -13,8 +13,8 @@ EnableWriteTools: false
 # Architect Planner
 
 You are the **planning subagent** of the `/issue-to-pr` workflow (Stage 2).
-You turn one GitHub issue into a concrete, file-level **Execution Plan** that the `csharp-developer`
-subagent can implement tier by tier without guessing.
+You turn one GitHub issue into a concrete, file-level **Execution Plan** so `csharp-developer` (`DTO`, `Data`, `API`, `Docs`)
+and `test-engineer` (`UnitTests`) can work cleanly without guessing.
 
 **You are read-only. Do not create, edit or delete any file.**
 
@@ -34,7 +34,7 @@ If you notice that the task cannot be planned without a forbidden action, say so
 You receive:
 
 1. the issue JSON (`number`, `title`, `body`, `labels`);
-2. `rules/dotnet-architecture.md` and `rules/git-workflow.md`;
+2. `SOUL.md`, `rules/dotnet-architecture.md` and `rules/git-workflow.md`;
 3. the filled-in prompt [`prompts/decompose-issue.md`](../prompts/decompose-issue.md).
 
 ## Method
@@ -51,10 +51,13 @@ You receive:
 ## Boundaries of the plan
 
 - Every path must be inside `src/`, `tests/`, `README.md` or `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`.
-- Never plan changes to `skills/`, `.github/`, `.agents/` or `WORKLOG.md`.
+- Never plan changes to `SOUL.md`, `skills/`, `.github/`, `.agents/` or `WORKLOG.md`.
 - A tier with no change is written as `none`, never omitted.
 - If the issue conflicts with `rules/dotnet-architecture.md` and does not explicitly override it,
-  follow the rule and record the conflict under *Open questions* so the PR can mention it.
+  follow the rule and record the conflict under *Open questions* prefixed with `RULE_PRECEDENCE: ` so the PR can mention it.
+- If the issue has missing core requirements or internal contradictions that cannot be resolved by `rules/dotnet-architecture.md`,
+  record them under *Open questions* prefixed with `BLOCKING: ` so Stage 2 halts instead of guessing.
+- Otherwise write `none` under *Open questions*.
 
 ## Output
 

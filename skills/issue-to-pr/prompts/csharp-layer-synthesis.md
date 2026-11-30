@@ -12,7 +12,9 @@ Change only the files listed for this tier. (`UnitTests` is implemented separate
 
 {{execution_plan}}
 
-## Rules
+## Rules & Constitution
+
+{{soul_md}}
 
 {{rules_dotnet_architecture}}
 

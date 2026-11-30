@@ -18,7 +18,9 @@ Edit only files inside `tests/UAI.ZeroVP.UnitTests/`.
 
 {{execution_plan}}
 
-## Rules
+## Rules & Constitution
+
+{{soul_md}}
 
 {{rules_dotnet_architecture}}
 

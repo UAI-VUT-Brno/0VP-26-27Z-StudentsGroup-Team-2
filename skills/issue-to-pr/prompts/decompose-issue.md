@@ -13,7 +13,9 @@ UAI.ZeroVP .NET 10 solution. You are read-only. Do not create, edit or delete an
 {{issue_json}}
 ```
 
-## Rules
+## Rules & Constitution
+
+{{soul_md}}
 
 {{rules_dotnet_architecture}}
 

@@ -9,13 +9,16 @@ This skill drives one GitHub issue through a fixed **6-stage state machine** wit
 
 ```text
 [1 Pre-flight] -> [2 Plan + Spec Gate] -> [3a Code Tiers] -> [3b Tests || Docs] -> [4 Self-healing Test Loop]
-      |                    |                                                                |
-      |                    |                                                                v
-      |                    |                     +--- CHANGES_REQUESTED (max 2x) --- [5 Semantic Review]
-      |                    |                     |                                          |
-      |                    |                     v                                      APPROVED
-      |                    |             [Fix -> Stage 4]                                   v
-      +--------------------+--- any FAIL / ABORT ---------------------------------> [6 Hygiene & PR Release]
+      |                    |                                                              |            |
+      |                    |                                                              v        FAIL (4/4)
+      |                    |                     +--- CHANGES_REQUESTED (max 2x) --- [5 Semantic Review] |
+      |                    |                     |                                        |              |
+      |                    |                     v                                    APPROVED        Round 2
+      |                    |             [Fix -> Stage 4]                                 |           CHANGES
+      |                    |                                                              v              |
+      |                    |                                                   [6 Hygiene & PR Release]  |
+      |                    |                                                              |              |
+      +--------------------+------------------ any FAIL / gate / ABORT -------------------+--------------+--> [ABORT: report, no PR]
 ```
 
 You are the **orchestrator**. You do not write C#, tests or documentation yourself. You run the shell gates
@@ -124,7 +127,7 @@ Output of Stage 1: issue JSON, branch name, baseline test count.
 
 ## Stage 2 – Planning & spec gate (read-only)
 
-Invoke `architect-planner` with `prompts/decompose-issue.md`, the issue JSON and both rule files.
+Invoke `architect-planner` with `prompts/decompose-issue.md`, the issue JSON, `SOUL.md` and both rule files.
 It must not modify anything.
 
 The returned **Execution Plan** must name, per tier, the exact files to create or change:
@@ -145,7 +148,7 @@ If the path or coverage gate fails, re-invoke `architect-planner` once with the 
 
 ### Stage 3a – Production code tiers (`csharp-developer`)
 
-Invoke `csharp-developer` (with `review_findings: none`) **once per non-`none` production tier, strictly in dependency order**,
+Invoke `csharp-developer` (with `SOUL.md`, `rules/dotnet-architecture.md` and `review_findings: none`) **once per non-`none` production tier, strictly in dependency order**,
 building **only that project in isolation** after each tier:
 
 1. `UAI.ZeroVP.DTO` → `dotnet build src/UAI.ZeroVP.DTO/UAI.ZeroVP.DTO.csproj --configuration Release`
@@ -161,10 +164,10 @@ if it still fails after the immediate retry, pass the compiler output forward to
 When the runtime supports parallel subagents, invoke these two in parallel (otherwise sequentially):
 
 - **`test-engineer`** (`UnitTests` tier, skip if `none`): invoke with `prompts/spec-driven-test-synthesis.md`, the issue JSON,
-  Execution Plan, `rules/dotnet-architecture.md` and `review_findings: none`. Edits `tests/UAI.ZeroVP.UnitTests/` only,
+  Execution Plan, `SOUL.md`, `rules/dotnet-architecture.md` and `review_findings: none`. Edits `tests/UAI.ZeroVP.UnitTests/` only,
   without mirroring `src/` implementation bodies.
 - **`csharp-developer`** (`Docs` tier, skip if `none`): invoke with `prompts/csharp-layer-synthesis.md`, Execution Plan,
-  `rules/dotnet-architecture.md` and `review_findings: none`. Updates `README.md` (Czech *Endpointy* / *MCP Server*)
+  `SOUL.md`, `rules/dotnet-architecture.md` and `review_findings: none`. Updates `README.md` (Czech *Endpointy* / *MCP Server*)
   and `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http` **before** Stage 5 so `code-reviewer` audits code, tests and docs together.
 
 ### Pre-commit BOM & tier commits
@@ -194,7 +197,7 @@ The loop passes when **all** of these hold:
 - the passed-test count is greater than or equal to the baseline plus the tests the plan added.
 
 On failure, invoke `qa-repair-agent` with `prompts/compiler-test-reflection.md`, the issue JSON, the full diagnostic output,
-the current `git diff main...HEAD`, the Execution Plan and the cumulative attempt number `k` of 4. Then run the test command again.
+the current `git diff main...HEAD`, the Execution Plan, `SOUL.md`, `rules/dotnet-architecture.md` and the cumulative attempt number `k` of 4. Then run the test command again.
 
 - The workflow grants at most **4 repair attempts total** across the entire run (shared with Stage 5 re-verification and Stage 6 fallback).
   Record the cumulative attempt count; Stage 6 reports it.
@@ -206,7 +209,7 @@ the current `git diff main...HEAD`, the Execution Plan and the cumulative attemp
 ## Stage 5 – Adversarial semantic review loop (`code-reviewer`)
 
 Invoke `code-reviewer` (read-only, Round 1 of 2) with `prompts/semantic-code-review.md`, the issue JSON, the Execution Plan,
-both rule files, `git log --oneline main..HEAD`, `git diff main...HEAD`, the Stage 4 test summary and `previous_review_report: none`.
+`SOUL.md`, both rule files, `git log --oneline main..HEAD`, `git diff main...HEAD`, the Stage 4 test summary and `previous_review_report: none`.
 
 - **`Verdict: APPROVED` (0 `BLOCKING` findings):** save `review_rounds` (`1` or `2`) and the *Acceptance Criteria Traceability* table,
   then proceed to Stage 6.

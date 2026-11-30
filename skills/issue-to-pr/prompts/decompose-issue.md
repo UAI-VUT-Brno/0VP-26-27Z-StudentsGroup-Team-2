@@ -40,7 +40,8 @@ Work through these steps in order. For each one, open the relevant files first; 
    If the tool count changes, `McpServerIntegrationTests` must be updated. Write `none` otherwise.
 6. **Breaking sites.** Search `tests/` (and `src/`) for every symbol whose signature changes.
    List each call site, Moq `Setup`/`Verify` and constructor call that must be updated, with file and line.
-7. **Test cases.** List the new tests as `Class.Method_Scenario_ExpectedResult` with the tier they cover.
+7. **Test cases.** List the new tests as `Class.Method_Scenario_ExpectedResult` with the tier and the numbered
+   acceptance criterion (`Criterion #`) they verify. Every acceptance criterion `#1..#k` must have at least one verifying test.
    Cover the happy path, each validation failure, 404 for unknown ids, and edge cases named in the issue.
 8. **Docs.** If a public contract changed: the `README.md` section (*Endpointy* or *MCP Server*, Czech)
    and the example request for `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`.
@@ -84,9 +85,9 @@ Work through these steps in order. For each one, open the relevant files first; 
 | ----- | ----- | ----- |
 
 ## New test cases
-| Test | Tier | Verifies |
-| ----- | ----- | ----- |
+| Test | Tier | Criterion # | Verifies |
+| ----- | ----- | ----- | ----- |
 
 ## Open questions
-<conflicts with the rules, ambiguities, or `none`>
+<`none`, `RULE_PRECEDENCE: <conflict resolved via dotnet-architecture.md>`, or `BLOCKING: <missing/contradictory core spec>`>
 ```

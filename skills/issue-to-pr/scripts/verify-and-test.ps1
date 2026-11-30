@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Verification and test helper for the /issue-to-pr workflow (Stages 4 and 5).
+    Verification and test helper for the /issue-to-pr workflow (Stages 3, 4, 5 and 6).
 .DESCRIPTION
     1. Checks and (unless -CheckOnly is set) enforces UTF-8 with BOM on all added or
        modified C# (.cs) files to satisfy .editorconfig on Windows.

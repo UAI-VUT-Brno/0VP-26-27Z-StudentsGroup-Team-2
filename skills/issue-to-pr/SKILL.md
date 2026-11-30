@@ -5,16 +5,21 @@ description: "Turns a GitHub issue of the UAI.ZeroVP repository into a tested, r
 
 # /issue-to-pr – autonomous issue → Pull Request workflow
 
-This skill drives one GitHub issue through a fixed **5-stage state machine**:
+This skill drives one GitHub issue through a fixed **6-stage state machine** with epistemic isolation between code and tests and an adversarial semantic review loop:
 
 ```text
-[1 Ingestion & pre-flight] -> [2 Planning] -> [3 Layered synthesis] -> [4 Self-healing test loop] -> [5 Docs & PR release]
-          |                        |                   |                          |                            |
-          +------------------------+-------------------+------------- any FAIL -> [ABORT: report, no PR] <-----+
+[1 Pre-flight] -> [2 Plan + Spec Gate] -> [3a Code Tiers] -> [3b Tests || Docs] -> [4 Self-healing Test Loop]
+      |                    |                                                                |
+      |                    |                                                                v
+      |                    |                     +--- CHANGES_REQUESTED (max 2x) --- [5 Semantic Review]
+      |                    |                     |                                          |
+      |                    |                     v                                      APPROVED
+      |                    |             [Fix -> Stage 4]                                   v
+      +--------------------+--- any FAIL / ABORT ---------------------------------> [6 Hygiene & PR Release]
 ```
 
-You are the **orchestrator**. You do not write C# or documentation yourself. You run the shell gates
-and the commits, pass context between stages and delegate the work to four specialised subagents.
+You are the **orchestrator**. You do not write C#, tests or documentation yourself. You run the shell gates
+and the commits, pass context between stages and delegate work to six specialised subagents.
 The run is **unattended**: never ask the user for confirmation between stages.
 The only way to stop early is the ABORT state described below.
 
@@ -25,15 +30,18 @@ All other paths in this file and all shell commands are relative to the reposito
 
 | Purpose | File |
 | ----- | ----- |
+| Agent constitution (always load) | [`../../SOUL.md`](../../SOUL.md) |
 | Architectural rules (always load) | [`rules/dotnet-architecture.md`](rules/dotnet-architecture.md) |
 | Git & hygiene rules (always load) | [`rules/git-workflow.md`](rules/git-workflow.md) |
 | Planner subagent | [`agents/architect-planner.md`](agents/architect-planner.md) + [`prompts/decompose-issue.md`](prompts/decompose-issue.md) |
-| Developer subagent | [`agents/csharp-developer.md`](agents/csharp-developer.md) + [`prompts/csharp-layer-synthesis.md`](prompts/csharp-layer-synthesis.md) |
+| Developer subagent (code & docs) | [`agents/csharp-developer.md`](agents/csharp-developer.md) + [`prompts/csharp-layer-synthesis.md`](prompts/csharp-layer-synthesis.md) |
+| Independent test subagent | [`agents/test-engineer.md`](agents/test-engineer.md) + [`prompts/spec-driven-test-synthesis.md`](prompts/spec-driven-test-synthesis.md) |
 | Repair subagent | [`agents/qa-repair-agent.md`](agents/qa-repair-agent.md) + [`prompts/compiler-test-reflection.md`](prompts/compiler-test-reflection.md) |
+| Semantic reviewer subagent | [`agents/code-reviewer.md`](agents/code-reviewer.md) + [`prompts/semantic-code-review.md`](prompts/semantic-code-review.md) |
 | Release subagent | [`agents/release-agent.md`](agents/release-agent.md) + [`prompts/generate-pr.md`](prompts/generate-pr.md) |
 | Verification helper (Windows) | [`scripts/verify-and-test.ps1`](scripts/verify-and-test.ps1) |
 
-Read both rule files before Stage 1 and pass them to every subagent you invoke.
+Read `SOUL.md` and both rule files before Stage 1 and pass them to every subagent you invoke.
 If any file from the table is missing, ABORT with reason `skill incomplete: <path>`.
 
 ## Input
@@ -60,9 +68,11 @@ That frontmatter is the **single source of truth** for the subagent's tool scope
 | Subagent | Stage | `EnableWriteTools` | Allowed to |
 | ----- | ----- | ----- | ----- |
 | `architect-planner` | 2 | `false` | read files, search the codebase, run `gh issue view` |
-| `csharp-developer` | 3 | `true` | edit `src/`, `tests/`, `README.md`, `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http` |
-| `qa-repair-agent` | 4 | `true` | run `dotnet build` / `dotnet test`, edit the files named in diagnostics |
-| `release-agent` | 5 | `true` | run Git, `dotnet list package`, `gh pr create` |
+| `csharp-developer` | 3a, 3b, 5 | `true` | edit `src/`, `README.md`, `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http` (never `tests/`) |
+| `test-engineer` | 3b, 5 | `true` | edit `tests/UAI.ZeroVP.UnitTests/` from issue & plan (never `src/`) |
+| `qa-repair-agent` | 4, 6 | `true` | run `dotnet build` / `dotnet test`, arbitrate & edit files named in diagnostics |
+| `code-reviewer` | 5 | `false` | read files, search codebase, run read-only `git diff` / `git log` / `git status` |
+| `release-agent` | 6 | `true` | run Git, `dotnet list package`, `gh pr create` |
 
 Pick the first mode the current runtime supports:
 
@@ -72,13 +82,14 @@ Pick the first mode the current runtime supports:
    `invoke_subagent`, passing the filled-in prompt template from `prompts/` as the task.
 2. **VS Code GitHub Copilot (agent mode).** Use the subagent tool (`agent/runSubagent`, shown as
    *Run Subagent*). A subagent does not see this conversation, so its prompt must contain, in this order:
-   the full agent file, both rule files, the filled-in prompt template and the stage input.
-   Copilot cannot enforce `EnableWriteTools: false` for such a subagent, so state the restriction
-   explicitly at the top of the prompt: `You are read-only. Do not create, edit or delete any file.`
+   the full agent file, `SOUL.md` and both rule files, the filled-in prompt template and the stage input.
+   Copilot cannot enforce `EnableWriteTools: false` for such a subagent, so for **both**
+   `architect-planner` and `code-reviewer` state the restriction explicitly at the top of the prompt:
+   `You are read-only. Do not create, edit or delete any file.`
 3. **No subagent support.** Run the stage yourself: load the agent file as your role for that stage,
    follow its tool scope literally, then drop the role before the next stage.
 
-Every subagent call is stateless. Give it all the context it needs and keep its output for the next stage.
+Every subagent call is stateless. Give it all the context it needs and keep its output for later stages.
 Keep stage outputs in the conversation (or in the OS temp directory). Never write run artefacts into the repository.
 
 ## Stage 1 – Ingestion & pre-flight
@@ -111,43 +122,66 @@ Run these gates in order. Any failure → ABORT.
 
 Output of Stage 1: issue JSON, branch name, baseline test count.
 
-## Stage 2 – Planning (read-only)
+## Stage 2 – Planning & spec gate (read-only)
 
 Invoke `architect-planner` with `prompts/decompose-issue.md`, the issue JSON and both rule files.
 It must not modify anything.
 
 The returned **Execution Plan** must name, per tier, the exact files to create or change:
 `DTO` → `Data` → `API` → `UnitTests` → `Docs`. A tier with no changes is listed as `none`.
-It must also list the test cases to add and every existing test or mock setup the change will break.
+It must also list breaking sites and *New test cases* with a `Criterion #` column covering every acceptance criterion.
 
-Gate: the plan exists, every file path in it is inside `src/`, `tests/`, `README.md` or
-`src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`, and it does not touch `skills/`, `.github/`, `.agents/` or `WORKLOG.md`.
-Otherwise re-invoke the planner once with the violation listed. A second invalid plan → ABORT.
+Check these three gates in order:
 
-## Stage 3 – Layered synthesis
+1. **Path gate:** the plan exists, every file path is inside `src/`, `tests/`, `README.md` or
+   `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`, and it does not touch `SOUL.md`, `skills/`, `.github/`, `.agents/` or `WORKLOG.md`.
+2. **Coverage gate:** every numbered item in *Acceptance criteria* maps to at least one entry in *New test cases* (`Criterion #`).
+3. **Ambiguity gate:** if *Open questions* starts with or contains `BLOCKING:`, **ABORT** immediately with the blocking question
+   instead of guessing (`RULE_PRECEDENCE:` conflicts resolved by `rules/dotnet-architecture.md` may proceed and are noted in the PR).
 
-Invoke `csharp-developer` with `prompts/csharp-layer-synthesis.md`, the Execution Plan and both rule files.
-Run it **once per tier, strictly in dependency order**:
+If the path or coverage gate fails, re-invoke `architect-planner` once with the exact violation listed. A second invalid plan → ABORT.
 
-1. `UAI.ZeroVP.DTO`
-2. `UAI.ZeroVP.Data`
-3. `UAI.ZeroVP.API`
-4. `UAI.ZeroVP.UnitTests`
+## Stage 3 – Split synthesis (code vs. tests isolation + docs)
 
-Skip tiers marked `none`. After each tier run `dotnet build UAI.ZeroVP.sln --configuration Release`.
-A build error is handed to Stage 4 and does **not** stop synthesis of later tiers.
+### Stage 3a – Production code tiers (`csharp-developer`)
 
-After the last tier, on Windows run `powershell -NoProfile -ExecutionPolicy Bypass -File skills/issue-to-pr/scripts/verify-and-test.ps1 -SkipTests`
-to enforce UTF-8 BOM on any `.cs` files edited or created by IDE tools, then create one commit per tier that changed
-(for example `feat(...)` for code and `test(...)` for tests) as described in `rules/git-workflow.md`.
+Invoke `csharp-developer` (with `review_findings: none`) **once per non-`none` production tier, strictly in dependency order**,
+building **only that project in isolation** after each tier:
 
-## Stage 4 – Self-healing test loop
+1. `UAI.ZeroVP.DTO` → `dotnet build src/UAI.ZeroVP.DTO/UAI.ZeroVP.DTO.csproj --configuration Release`
+2. `UAI.ZeroVP.Data` → `dotnet build src/UAI.ZeroVP.Data/UAI.ZeroVP.Data.csproj --configuration Release`
+3. `UAI.ZeroVP.API` → `dotnet build src/UAI.ZeroVP.API/UAI.ZeroVP.API.csproj --configuration Release`
+
+Skip tiers marked `none`. Each isolated `.csproj` build must succeed with **0 errors and 0 new warnings** (notably no `CS1591`).
+If an isolated tier build fails, re-invoke `csharp-developer` once for that same tier with the compiler output before moving up;
+if it still fails after the immediate retry, pass the compiler output forward to Stage 4.
+
+### Stage 3b – Independent tests & pre-review docs (disjoint write scopes)
+
+When the runtime supports parallel subagents, invoke these two in parallel (otherwise sequentially):
+
+- **`test-engineer`** (`UnitTests` tier, skip if `none`): invoke with `prompts/spec-driven-test-synthesis.md`, the issue JSON,
+  Execution Plan, `rules/dotnet-architecture.md` and `review_findings: none`. Edits `tests/UAI.ZeroVP.UnitTests/` only,
+  without mirroring `src/` implementation bodies.
+- **`csharp-developer`** (`Docs` tier, skip if `none`): invoke with `prompts/csharp-layer-synthesis.md`, Execution Plan,
+  `rules/dotnet-architecture.md` and `review_findings: none`. Updates `README.md` (Czech *Endpointy* / *MCP Server*)
+  and `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http` **before** Stage 5 so `code-reviewer` audits code, tests and docs together.
+
+### Pre-commit BOM & tier commits
+
+After Stage 3b, on Windows run `powershell -NoProfile -ExecutionPolicy Bypass -File skills/issue-to-pr/scripts/verify-and-test.ps1 -SkipTests`
+to enforce UTF-8 BOM on any `.cs` files edited or created by IDE tools and check `git diff --check`.
+Then create one explicit-path commit per changed tier (`feat(...)` for `DTO`/`Data`/`API`, `test(...)` for `UnitTests`, `docs(...)` for `Docs`)
+as described in `rules/git-workflow.md`.
+
+## Stage 4 – Self-healing build & test loop (`qa-repair-agent`)
 
 ```bash
 dotnet test UAI.ZeroVP.sln --configuration Release
 ```
 
-On Windows, prefer the helper script which enforces UTF-8 BOM on changed `.cs` files, checks `git diff --check`, and outputs structured diagnostics (supporting both English and Czech .NET SDK locales):
+On Windows, prefer the helper script which enforces UTF-8 BOM on changed `.cs` files, checks `git diff --check`,
+and outputs structured diagnostics (supporting both English and Czech .NET SDK locales):
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File skills/issue-to-pr/scripts/verify-and-test.ps1
@@ -159,25 +193,44 @@ The loop passes when **all** of these hold:
 - every test passes;
 - the passed-test count is greater than or equal to the baseline plus the tests the plan added.
 
-On failure, invoke `qa-repair-agent` with `prompts/compiler-test-reflection.md`, the full diagnostic output,
-the current `git diff main...HEAD` and the attempt number. Then run the test command again.
+On failure, invoke `qa-repair-agent` with `prompts/compiler-test-reflection.md`, the issue JSON, the full diagnostic output,
+the current `git diff main...HEAD`, the Execution Plan and the cumulative attempt number `k` of 4. Then run the test command again.
 
-- At most **4 repair attempts**. Record the attempt count; Stage 5 reports it.
-- The repair agent fixes the code under test. It must not delete, skip or weaken an existing test to get green.
+- The workflow grants at most **4 repair attempts total** across the entire run (shared with Stage 5 re-verification and Stage 6 fallback).
+  Record the cumulative attempt count; Stage 6 reports it.
+- Because `csharp-developer` and `test-engineer` work independently, `qa-repair-agent` arbitrates mismatches against the GitHub issue JSON
+  and `rules/dotnet-architecture.md`. It must never delete, skip or weaken an existing test or valid spec assertion.
 - Commit each successful repair as `fix(...)` or `test(...)`.
-- Still red after attempt 4 → ABORT. The local branch stays as it is for a human to inspect. Do not push it.
+- Still red when the 4-attempt budget is exhausted → ABORT. The local branch stays as it is for a human to inspect. Do not push it.
 
-## Stage 5 – Docs & PR release
+## Stage 5 – Adversarial semantic review loop (`code-reviewer`)
 
-1. **Docs.** If a public contract changed (route, query or body parameter, status code, DTO field, MCP tool),
-   invoke `csharp-developer` once more for the `Docs` tier of the plan, so that `README.md`
-   (section *Endpointy* or *MCP Server*) and `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http` describe the change.
-   Commit as `docs(...)`.
-2. **Hygiene gates** from `rules/git-workflow.md`: `git diff --check main...HEAD`, UTF-8 BOM on every changed `.cs` file,
-   NuGet vulnerability scan (on Windows, `powershell -NoProfile -ExecutionPolicy Bypass -File skills/issue-to-pr/scripts/verify-and-test.ps1 -CheckOnly -SkipTests` checks both `git diff --check` and UTF-8 BOM). Any failure → hand it to `qa-repair-agent` once; still failing → ABORT.
-3. **Release.** Invoke `release-agent` with `prompts/generate-pr.md` and: issue number and title,
-   the Execution Plan, `git log --oneline main..HEAD`, the final test summary, the baseline count
-   and the number of repair attempts used. The release agent pushes the branch and opens the PR:
+Invoke `code-reviewer` (read-only, Round 1 of 2) with `prompts/semantic-code-review.md`, the issue JSON, the Execution Plan,
+both rule files, `git log --oneline main..HEAD`, `git diff main...HEAD`, the Stage 4 test summary and `previous_review_report: none`.
+
+- **`Verdict: APPROVED` (0 `BLOCKING` findings):** save `review_rounds` (`1` or `2`) and the *Acceptance Criteria Traceability* table,
+  then proceed to Stage 6.
+- **`Verdict: CHANGES_REQUESTED` on Round 1:**
+  1. Route `BLOCKING` findings by `Owner`:
+     - `Owner: csharp-developer` (`src/` and `Docs` findings) → invoke `csharp-developer` with the filtered `review_findings`.
+     - `Owner: test-engineer` (`tests/` findings) → invoke `test-engineer` with the filtered `review_findings`.
+     (Invoke only owners that have at least one `BLOCKING` finding; if both have findings, they may run in parallel.)
+  2. Re-run `verify-and-test.ps1` (on Windows) or `dotnet test UAI.ZeroVP.sln --configuration Release`. If build/tests fail,
+     re-enter Stage 4 within the remaining 4-attempt repair budget.
+  3. Commit the review fixes by explicit path (`fix(...)`, `test(...)`, `docs(...)`).
+  4. Re-invoke `code-reviewer` (Round 2 of 2) with the updated `git log`, `git diff`, test summary and Round 1 report.
+- **Still `CHANGES_REQUESTED` after Round 2** → **ABORT** (`semantic review failed after 2/2 rounds`). Do not push.
+
+## Stage 6 – Hygiene gates & PR release (`release-agent`)
+
+1. **Hygiene & security gates** from `rules/git-workflow.md`:
+   - `git diff --check main...HEAD` and UTF-8 BOM on every changed `.cs` file
+     (on Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File skills/issue-to-pr/scripts/verify-and-test.ps1 -CheckOnly -SkipTests`),
+   - NuGet vulnerability scan (`dotnet list UAI.ZeroVP.sln package --vulnerable --include-transitive`).
+   Any mechanical failure (BOM/whitespace) → hand once to `qa-repair-agent` if repair budget remains, commit and re-check (NuGet vulnerabilities always ABORT without upgrading packages). Still failing → **ABORT**.
+2. **Release.** Invoke `release-agent` with `prompts/generate-pr.md`, issue number and title, branch name, the Execution Plan,
+   `git log --oneline main..HEAD`, the final test summary, the baseline count, the cumulative repair attempts used,
+   `review_rounds` and `traceability_summary` from `code-reviewer`'s `APPROVED` report. The release agent pushes the branch and opens the PR:
 
    ```bash
    git push -u origin feat/t2-<N>-<short-slug>
@@ -185,8 +238,11 @@ the current `git diff main...HEAD` and the attempt number. Then run the test com
    ```
 
    The PR body must contain `Closes #<N>`. Never merge the PR: review and merge belong to the team.
+3. **Connected PR review (optional).** Check whether `skills/csharp-reviewer/SKILL.md` exists in the repository.
+   - If it exists, invoke `/csharp-reviewer` on the newly opened Pull Request (`#<PR>` or URL) so an automated `SOUL.md` review comment is posted on GitHub via `gh pr comment`.
+   - If it does not exist yet, skip cleanly and record `PR Reviewer: skipped (skills/csharp-reviewer not installed)` in the final report.
 
-Output of Stage 5: the PR URL.
+Output of Stage 6: the PR URL (and optional PR reviewer comment URL).
 
 ## ABORT
 
@@ -195,7 +251,7 @@ On any failed gate:
 1. Stop immediately. Run no later stage.
 2. Do not push, do not open a PR and do not delete the branch.
 3. Print a short report: the stage, the gate, the exact command and its last 30 lines of output,
-   the branch name and the repair attempts used.
+   the branch name, the repair attempts used and review round reached.
 
 ## Final report
 
@@ -207,4 +263,6 @@ Branch:            feat/t2-<N>-<short-slug>
 Pull Request:      <URL>
 Tests:             <passed>/<total> (baseline <baseline>)
 Repair attempts:   <k>/4
+Review rounds:     <r>/2 (APPROVED)
+PR Reviewer:       <comment URL | skipped (skills/csharp-reviewer not installed)>
 ```

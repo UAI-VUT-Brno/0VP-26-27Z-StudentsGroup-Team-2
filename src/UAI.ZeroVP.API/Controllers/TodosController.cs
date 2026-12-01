@@ -30,6 +30,7 @@ public sealed class TodosController : ControllerBase
     /// <summary>Vrátí seznam úkolů, volitelně filtrovaný podle stavu dokončení a uživatele („Moje úkoly“).</summary>
     /// <param name="isCompleted">Filtr <c>true</c>/<c>false</c>; vynechání znamená bez filtru.</param>
     /// <param name="userId">Identifikátor uživatele; vrátí jen jeho úkoly. Vynechání znamená úkoly všech uživatelů.</param>
+    /// <param name="maxEstimatedMinutes">Optional upper bound on estimated duration in minutes; omit for no filter.</param>
     /// <param name="cancellationToken">Token pro zrušení operace.</param>
     /// <response code="200">Seznam úkolů seřazený podle priority a data vzniku.</response>
     [HttpGet]
@@ -37,9 +38,10 @@ public sealed class TodosController : ControllerBase
     public async Task<ActionResult<IReadOnlyList<TodoItemDto>>> GetAll(
         [FromQuery] bool? isCompleted,
         [FromQuery] string? userId,
+        [FromQuery] int? maxEstimatedMinutes,
         CancellationToken cancellationToken)
     {
-        var items = await _repository.GetAllAsync(isCompleted, userId, cancellationToken);
+        var items = await _repository.GetAllAsync(isCompleted, userId, maxEstimatedMinutes, cancellationToken);
 
         return Ok(items.Select(item => item.ToDto()).ToList());
     }

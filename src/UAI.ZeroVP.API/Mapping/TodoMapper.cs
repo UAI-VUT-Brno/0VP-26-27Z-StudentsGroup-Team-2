@@ -20,6 +20,7 @@ public static class TodoMapper
         CreatedAtUtc = entity.CreatedAtUtc,
         CompletedAtUtc = entity.CompletedAtUtc,
         DueAtUtc = entity.DueAtUtc,
+        EstimatedMinutes = entity.EstimatedMinutes,
         UserId = entity.UserId
     };
 
@@ -35,6 +36,7 @@ public static class TodoMapper
         IsCompleted = false,
         CreatedAtUtc = nowUtc,
         CompletedAtUtc = null,
+        EstimatedMinutes = request.EstimatedMinutes,
         UserId = NormalizeUserId(request.UserId),
         UpdatedAtUtc = nowUtc
     };
@@ -64,6 +66,7 @@ public static class TodoMapper
                 CreatedAtUtc = nowUtc,
                 CompletedAtUtc = null,
                 DueAtUtc = firstDueAtUtc.AddDays(7 * n),
+                EstimatedMinutes = request.EstimatedMinutes,
                 UserId = userId,
                 UpdatedAtUtc = nowUtc
             })
@@ -79,6 +82,7 @@ public static class TodoMapper
         entity.Title = request.Title.Trim();
         entity.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
         entity.Priority = request.Priority;
+        entity.EstimatedMinutes = request.EstimatedMinutes;
         entity.UserId = NormalizeUserId(request.UserId);
         entity.SetCompletionState(request.IsCompleted, nowUtc);
         entity.UpdatedAtUtc = nowUtc;

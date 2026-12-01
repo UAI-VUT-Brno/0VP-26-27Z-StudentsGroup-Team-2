@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using UAI.ZeroVP.API.Mapping;
@@ -34,9 +34,10 @@ public sealed class TodoMcpTools
     public async Task<IReadOnlyList<TodoItemDto>> ListTodos(
         [Description("true = only completed tasks, false = only open tasks; omit for all tasks.")] bool? isCompleted = null,
         [Description("Return only tasks of this user (e.g. \"alice\"); omit for tasks of all users.")] string? userId = null,
+        [Description("Optional upper bound on estimated duration in minutes; omit for no filter.")] int? maxEstimatedMinutes = null,
         CancellationToken cancellationToken = default)
     {
-        var items = await _repository.GetAllAsync(isCompleted, userId, cancellationToken);
+        var items = await _repository.GetAllAsync(isCompleted, userId, maxEstimatedMinutes, cancellationToken);
 
         return items.Select(item => item.ToDto()).ToList();
     }

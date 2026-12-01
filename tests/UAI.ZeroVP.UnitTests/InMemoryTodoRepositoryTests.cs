@@ -311,11 +311,112 @@ public sealed class InMemoryTodoRepositoryTests
         cts.Cancel();
         var token = cts.Token;
 
-        await Assert.ThrowsAsync<OperationCanceledException>(() => repository.GetAllAsync(null, null, token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => repository.GetAllAsync(null, null, null, token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => repository.GetByIdAsync(Guid.NewGuid(), token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => repository.AddAsync(CreateItem(), token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => repository.UpdateAsync(CreateItem(), token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => repository.DeleteAsync(Guid.NewGuid(), token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => repository.CountAsync(token));
+    }
+
+    // --- EstimatedMinutes -------------------------------------------------------
+
+    [Fact]
+    public async Task Clone_AndRepositoryRoundTrip_PreservesEstimatedMinutes()
+    {
+        var repository = CreateEmptyRepository();
+        var item = CreateItem(title: "Odhadovaný úkol");
+        item.EstimatedMinutes = 45;
+
+        var clone = item.Clone();
+        Assert.Equal(45, clone.EstimatedMinutes);
+
+        await repository.AddAsync(item);
+        clone.EstimatedMinutes = 999;
+
+        var loaded = await repository.GetByIdAsync(item.Id);
+        Assert.NotNull(loaded);
+        Assert.Equal(45, loaded.EstimatedMinutes);
+
+        loaded.EstimatedMinutes = 90;
+        Assert.True(await repository.UpdateAsync(loaded));
+
+        var reloaded = await repository.GetByIdAsync(item.Id);
+        Assert.NotNull(reloaded);
+        Assert.Equal(90, reloaded.EstimatedMinutes);
+    }
+
+    [Fact]
+    public async Task GetAllAsync_FilteredByMaxEstimatedMinutes_ReturnsOnlyMatchingItems()
+    {
+        var repository = CreateEmptyRepository();
+        var noEstimate = CreateItem(title: "No estimate");
+        var quick = CreateItem(title: "Quick");
+        quick.EstimatedMinutes = 15;
+        var medium = CreateItem(title: "Medium");
+        medium.EstimatedMinutes = 30;
+        var longTask = CreateItem(title: "Long");
+        longTask.EstimatedMinutes = 60;
+
+        await repository.AddRangeAsync([noEstimate, quick, medium, longTask]);
+
+        var filtered = await repository.GetAllAsync(maxEstimatedMinutes: 30);
+
+        Assert.Equal(2, filtered.Count);
+        Assert.Contains(filtered, i => i.Id == quick.Id && i.EstimatedMinutes == 15);
+        Assert.Contains(filtered, i => i.Id == medium.Id && i.EstimatedMinutes == 30);
+        Assert.DoesNotContain(filtered, i => i.Id == noEstimate.Id);
+        Assert.DoesNotContain(filtered, i => i.Id == longTask.Id);
+
+        var unfiltered = await repository.GetAllAsync(maxEstimatedMinutes: null);
+        Assert.Equal(4, unfiltered.Count);
+    }
+
+    [Fact]
+    public async Task Constructor_LegacyJsonWithoutEstimatedMinutes_LoadsWithNull()
+    {
+        var tempDirectory = Path.Combine(Path.GetTempPath(), "UAI.ZeroVP.Tests", Guid.NewGuid().ToString("N"));
+        var storageFilePath = Path.Combine(tempDirectory, "todos.json");
+        try
+        {
+            Directory.CreateDirectory(tempDirectory);
+            var legacyId = Guid.NewGuid();
+            var legacyJson = $$"""
+                [
+                  {
+                    "id": "{{legacyId}}",
+                    "title": "Legacy task",
+                    "description": null,
+                    "priority": "Normal",
+                    "isCompleted": false,
+                    "createdAtUtc": "2026-01-01T08:00:00+00:00",
+                    "completedAtUtc": null,
+                    "dueAtUtc": null,
+                    "userId": "alice",
+                    "updatedAtUtc": "2026-01-01T08:00:00+00:00"
+                  }
+                ]
+                """;
+            File.WriteAllText(storageFilePath, legacyJson);
+
+            var repository = new InMemoryTodoRepository(new InMemoryTodoOptions
+            {
+                SeedSampleData = false,
+                StorageFilePath = storageFilePath
+            });
+
+            var items = await repository.GetAllAsync();
+            var loaded = Assert.Single(items);
+            Assert.Equal(legacyId, loaded.Id);
+            Assert.Equal("Legacy task", loaded.Title);
+            Assert.Null(loaded.EstimatedMinutes);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDirectory))
+            {
+                Directory.Delete(tempDirectory, recursive: true);
+            }
+        }
     }
 }

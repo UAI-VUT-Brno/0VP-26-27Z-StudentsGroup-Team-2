@@ -51,6 +51,19 @@ public sealed class TodoMapperTests
         Assert.Null(typeof(TodoItemDto).GetProperty(nameof(TodoItem.UpdatedAtUtc)));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(45)]
+    public void ToDto_CopiesEstimatedMinutes(int? estimatedMinutes)
+    {
+        var entity = CreateEntity();
+        entity.EstimatedMinutes = estimatedMinutes;
+
+        var dto = entity.ToDto();
+
+        Assert.Equal(estimatedMinutes, dto.EstimatedMinutes);
+    }
+
     // --- ToEntity ---------------------------------------------------------------
 
     [Fact]
@@ -113,6 +126,43 @@ public sealed class TodoMapperTests
         Assert.Equal(TodoPriority.Normal, request.ToEntity(Now).Priority);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(30)]
+    public void ToEntity_SetsEstimatedMinutes(int? estimatedMinutes)
+    {
+        var request = new CreateTodoItemRequest
+        {
+            Title = "Úkol",
+            EstimatedMinutes = estimatedMinutes
+        };
+
+        var entity = request.ToEntity(Now);
+
+        Assert.Equal(estimatedMinutes, entity.EstimatedMinutes);
+    }
+
+    // --- ToEntities -------------------------------------------------------------
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(60)]
+    public void ToEntities_SetsEstimatedMinutesOnAllOccurrences(int? estimatedMinutes)
+    {
+        var request = new RepeatTodoItemRequest
+        {
+            Title = "Report",
+            FirstDueAtUtc = Now,
+            RepeatCount = 2,
+            EstimatedMinutes = estimatedMinutes
+        };
+
+        var items = request.ToEntities(Now);
+
+        Assert.Equal(3, items.Count);
+        Assert.All(items, item => Assert.Equal(estimatedMinutes, item.EstimatedMinutes));
+    }
+
     // --- ApplyTo ----------------------------------------------------------------
 
     [Fact]
@@ -138,6 +188,29 @@ public sealed class TodoMapperTests
         Assert.True(entity.IsCompleted);
         Assert.Equal(Now, entity.CompletedAtUtc);
         Assert.Equal(Now, entity.UpdatedAtUtc);
+    }
+
+    [Fact]
+    public void ApplyTo_UpdatesEstimatedMinutes()
+    {
+        var entity = CreateEntity();
+        entity.EstimatedMinutes = 30;
+
+        new UpdateTodoItemRequest
+        {
+            Title = "Updated",
+            EstimatedMinutes = 90
+        }.ApplyTo(entity, Now);
+
+        Assert.Equal(90, entity.EstimatedMinutes);
+
+        new UpdateTodoItemRequest
+        {
+            Title = "Updated",
+            EstimatedMinutes = null
+        }.ApplyTo(entity, Now);
+
+        Assert.Null(entity.EstimatedMinutes);
     }
 
     // --- SetCompletionState -----------------------------------------------------

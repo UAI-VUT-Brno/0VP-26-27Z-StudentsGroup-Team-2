@@ -1,4 +1,4 @@
-using ModelContextProtocol;
+﻿using ModelContextProtocol;
 using Moq;
 using UAI.ZeroVP.API.Mcp;
 using UAI.ZeroVP.Data.Abstractions;
@@ -42,7 +42,7 @@ public sealed class TodoMcpToolsTests
     {
         var items = new[] { CreateEntity("First", userId: "alice"), CreateEntity("Second", isCompleted: true) };
         _repository
-            .Setup(r => r.GetAllAsync(null, null, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetAllAsync(null, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(items);
 
         var result = await _tools.ListTodos();
@@ -61,7 +61,7 @@ public sealed class TodoMcpToolsTests
     {
         var items = new[] { CreateEntity("Task", isCompleted) };
         _repository
-            .Setup(r => r.GetAllAsync(isCompleted, null, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetAllAsync(isCompleted, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(items);
 
         var result = await _tools.ListTodos(isCompleted: isCompleted);
@@ -77,7 +77,7 @@ public sealed class TodoMcpToolsTests
     {
         var items = new[] { CreateEntity("Alice's task", userId: "alice") };
         _repository
-            .Setup(r => r.GetAllAsync(null, "alice", It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetAllAsync(null, "alice", null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(items);
 
         var result = await _tools.ListTodos(userId: "alice");
@@ -91,12 +91,29 @@ public sealed class TodoMcpToolsTests
     public async Task ListTodos_EmptyRepository_ReturnsEmptyList()
     {
         _repository
-            .Setup(r => r.GetAllAsync(false, "bob", It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetAllAsync(false, "bob", null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<TodoItem>());
 
         var result = await _tools.ListTodos(isCompleted: false, userId: "bob");
 
         Assert.Empty(result);
+        _repository.VerifyAll();
+    }
+
+    [Fact]
+    public async Task ListTodos_FilteredByMaxEstimatedMinutes_PassesFilterToRepository()
+    {
+        var entity = CreateEntity("Quick task");
+        entity.EstimatedMinutes = 30;
+        _repository
+            .Setup(r => r.GetAllAsync(null, null, 30, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([entity]);
+
+        var result = await _tools.ListTodos(maxEstimatedMinutes: 30);
+
+        var dto = Assert.Single(result);
+        Assert.Equal(entity.Id, dto.Id);
+        Assert.Equal(30, dto.EstimatedMinutes);
         _repository.VerifyAll();
     }
 

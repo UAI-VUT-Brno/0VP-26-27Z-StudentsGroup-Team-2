@@ -135,15 +135,16 @@ Dual-runtime wiring keeps the same definitions usable in both **Antigravity** (`
 
 | Area | Observed Issue / Limitation | Resolution / Hardening Applied |
 | ----- | ----- | ----- |
-| **Windows UTF-8 BOM** | IDE file-edit tools frequently strip or omit `EF BB BF` on `.cs` files (`6/17` files missing BOM in #71, `7/17` in #61, `4` in #58). | Automated in `verify-and-test.ps1` before Stage 3 commits and verified at raw blob level by `/csharp-reviewer`. |
+| **Windows UTF-8 BOM** | IDE file-edit tools frequently strip or omit `EF BB BF` on `.cs` files (`6/17` files missing BOM in #71, `7/17` in #61, `8` in #58). | Automated in `verify-and-test.ps1` before Stage 3 commits and verified at raw blob level by `/csharp-reviewer`. |
 | **Trailing EOF blank lines** | In #71, `csharp-developer` left an extra blank line at EOF on all 4 modified `DTO` `.cs` files, failing `git diff --check`. | Caught deterministically by `verify-and-test.ps1 -SkipTests`; trimmed trailing newlines before committing. |
 | **Incomplete planner breaking-site search** | In #71, `architect-planner` listed 10 breaking sites for `GetAllAsync` but missed `TodoUserTasksTests.cs:181,185`. | `test-engineer` searched `tests/` independently and fixed `TodoUserTasksTests.cs` before Stage 4, preventing a `CS1503` build failure. |
 | **Moq `CS0854` with optional params** | Adding optional parameters to `ITodoRepository` breaks all `Setup`/`Verify` expression trees that omit them. | Documented in `SOUL.md` §4 & `dotnet-architecture.md` §8; verified via `fr5-self-healing-verification.md` (`1/4` repair). |
 | **Czech .NET SDK locale** | Localized `dotnet test` output (`Úspěšné`/`Neúspěšné`/`Počet chyb`) breaks English-only regex parsers. | `verify-and-test.ps1` uses Unicode-escaped patterns supporting both EN and CS locales. |
+| **`{{soul_md}}` placeholder drift (resolved)** | Initial v2 prompt templates omitted `{{soul_md}}` in `decompose-issue.md`, `csharp-layer-synthesis.md`, and `spec-driven-test-synthesis.md` for Mode 1 runs. | Resolved before merge in PR #68 (`e1ed2ba` / `4e146a8`); all 5 subagent prompt templates now receive `SOUL.md` consistently. |
 | **Older `gh.exe` CLI quirks on Windows** | `gh.exe` installed in `%LOCALAPPDATA%\Programs\gh` (not in default `PATH`); `gh issue view <N>` without `--json` fails on GitHub's deprecated `projectCards` GraphQL field. | Invoked via explicit path / `PATH` prepend and always passed `--json number,title,body,labels,state` (or `gh api`). |
 
 ### 4.3 Recommendations for Future Iterations
 
 - **Normalize EOF newlines in `verify-and-test.ps1`:** Optionally warn or trim extra trailing blank lines on `.cs` files alongside BOM enforcement so `git diff --check` never trips on editor trailing newlines.
-- **Keep `{{soul_md}}` consistent across all prompt templates:** Ensure every subagent prompt template (`decompose-issue.md`, `csharp-layer-synthesis.md`, `spec-driven-test-synthesis.md`) receives `SOUL.md` in both Antigravity (Mode 1) and Copilot (Mode 2).
+- **Add a negative-path `/csharp-reviewer` demo run:** Deliberately introduce a `SOUL.md` violation (such as a missing `Clone()` field or `DateTimeOffset.UtcNow` in `src/`) in a temporary PR to verify `/csharp-reviewer`'s `CHANGES_REQUESTED` verdict and `File:line` precision end-to-end.
 - **Document `gh issue view --json` requirement:** Always pass `--json` when running `gh issue view` against older GitHub CLI binaries to avoid the deprecated `projectCards` GraphQL error.

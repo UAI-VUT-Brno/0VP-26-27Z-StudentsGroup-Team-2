@@ -32,6 +32,7 @@ compose.yaml                        Docker Compose – dvě instance API se sdí
 └─ prompts/                         slash příkazy pro GitHub Copilot (VS Code)
 .agents/skills.json                 registrace skillů pro Antigravity
 skills/
+├─ csharp-reviewer/                 automatické read-only review PR proti SOUL.md (SKILL.md, agents/, prompts/)
 └─ issue-to-pr/                     workflow /issue-to-pr (SKILL.md, agents/, prompts/, rules/, scripts/)
 src/
 ├─ UAI.ZeroVP.DTO/                  kontrakt API (DTO, výčet TodoPriority)
@@ -327,6 +328,8 @@ v závislostech, `Build` chybu kompilace a `Test` neprošlý test. Chybu opravte
 
 Skill [`skills/issue-to-pr/`](skills/issue-to-pr/SKILL.md) z GitHub issue vytvoří pull request.
 Specializovaní subagenti po vrstvách naplánují, implementují a otestují změnu a pak otevřou PR.
+Navazující read-only skill [`skills/csharp-reviewer/`](skills/csharp-reviewer/SKILL.md) (`/csharp-reviewer`)
+automaticky kontroluje otevřené PR proti [`SOUL.md`](SOUL.md) a publikuje strukturovaný review komentář.
 Spouští se z Antigravity (registrace v `.agents/skills.json`) nebo z GitHub Copilota ve VS Code
 (`.github/prompts/`). Pravidla pro všechny agenty jsou v [`SOUL.md`](SOUL.md).
 Výsledky měření a vyhodnocení jsou v [`docs/benchmark-report.md`](docs/benchmark-report.md)

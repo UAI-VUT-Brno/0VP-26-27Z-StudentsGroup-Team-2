@@ -15,6 +15,15 @@ public interface ITodoRepository
     /// <param name="cancellationToken">Token pro zrušení operace.</param>
     Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Returns incomplete tasks whose due date is strictly earlier than <paramref name="asOfUtc"/>,
+    /// optionally filtered by user.
+    /// </summary>
+    /// <param name="asOfUtc">Reference UTC timestamp; tasks with <see cref="TodoItem.DueAtUtc"/> strictly before this instant are considered overdue.</param>
+    /// <param name="userId">Optional user filter (trimmed, case-insensitive); <c>null</c> or whitespace returns overdue tasks for all users.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default);
+
     /// <summary>Vrátí úkol podle identifikátoru, nebo <c>null</c> pokud neexistuje.</summary>
     Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 

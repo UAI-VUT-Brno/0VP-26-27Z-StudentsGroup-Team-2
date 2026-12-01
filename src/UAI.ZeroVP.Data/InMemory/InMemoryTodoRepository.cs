@@ -195,6 +195,24 @@ public sealed class InMemoryTodoRepository : ITodoRepository
     }
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var userFilter = string.IsNullOrWhiteSpace(userId) ? null : userId.Trim();
+
+        IReadOnlyList<TodoItem> result = _items.Values
+            .Where(item => !item.IsCompleted && item.DueAtUtc.HasValue && item.DueAtUtc.Value < asOfUtc)
+            .Where(item => userFilter is null || string.Equals(item.UserId?.Trim(), userFilter, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(item => item.Priority)
+            .ThenBy(item => item.CreatedAtUtc)
+            .Select(item => item.Clone())
+            .ToList();
+
+        return Task.FromResult(result);
+    }
+
+    /// <inheritdoc />
     public Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

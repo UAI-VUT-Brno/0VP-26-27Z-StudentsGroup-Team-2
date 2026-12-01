@@ -177,7 +177,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, int? maxEstimatedMinutes = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -186,6 +186,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository
         IReadOnlyList<TodoItem> result = _items.Values
             .Where(item => isCompleted is null || item.IsCompleted == isCompleted)
             .Where(item => userFilter is null || item.UserId?.Trim() == userFilter)
+            .Where(item => maxEstimatedMinutes is null || (item.EstimatedMinutes.HasValue && item.EstimatedMinutes.Value <= maxEstimatedMinutes.Value))
             .OrderByDescending(item => item.Priority)
             .ThenBy(item => item.CreatedAtUtc)
             .Select(item => item.Clone())

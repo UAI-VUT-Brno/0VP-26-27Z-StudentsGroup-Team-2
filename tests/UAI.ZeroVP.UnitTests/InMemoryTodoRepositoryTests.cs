@@ -19,7 +19,9 @@ public sealed class InMemoryTodoRepositoryTests
         TodoPriority priority = TodoPriority.Normal,
         bool isCompleted = false,
         DateTimeOffset? createdAtUtc = null,
-        string? description = null)
+        string? description = null,
+        DateTimeOffset? dueAtUtc = null,
+        string? userId = null)
     {
         var created = createdAtUtc ?? DateTimeOffset.UtcNow;
 
@@ -32,6 +34,8 @@ public sealed class InMemoryTodoRepositoryTests
             IsCompleted = isCompleted,
             CreatedAtUtc = created,
             CompletedAtUtc = isCompleted ? created : null,
+            DueAtUtc = dueAtUtc,
+            UserId = userId,
             UpdatedAtUtc = created
         };
     }
@@ -250,6 +254,119 @@ public sealed class InMemoryTodoRepositoryTests
         Assert.Equal(new[] { "High starší", "High novější", "Normal", "Low" }, titles);
     }
 
+    // --- Overdue tasks -----------------------------------------------------------
+
+    [Fact]
+    public async Task GetOverdueAsync_OverdueIncompleteItem_IsIncluded()
+    {
+        var repository = CreateEmptyRepository();
+        var asOfUtc = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var overdueItem = CreateItem(title: "Overdue", dueAtUtc: asOfUtc.AddMinutes(-1));
+        await repository.AddAsync(overdueItem);
+
+        var items = await repository.GetOverdueAsync(asOfUtc);
+
+        var item = Assert.Single(items);
+        Assert.Equal(overdueItem.Id, item.Id);
+    }
+
+    [Fact]
+    public async Task GetOverdueAsync_CompletedOverdueItem_IsExcluded()
+    {
+        var repository = CreateEmptyRepository();
+        var asOfUtc = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        await repository.AddAsync(CreateItem(title: "Done", isCompleted: true, dueAtUtc: asOfUtc.AddHours(-1)));
+
+        var items = await repository.GetOverdueAsync(asOfUtc);
+
+        Assert.Empty(items);
+    }
+
+    [Fact]
+    public async Task GetOverdueAsync_ItemWithoutDueDate_IsExcluded()
+    {
+        var repository = CreateEmptyRepository();
+        var asOfUtc = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        await repository.AddAsync(CreateItem(title: "No due date", dueAtUtc: null));
+
+        var items = await repository.GetOverdueAsync(asOfUtc);
+
+        Assert.Empty(items);
+    }
+
+    [Fact]
+    public async Task GetOverdueAsync_DueDateEqualToAsOfUtc_IsExcluded()
+    {
+        var repository = CreateEmptyRepository();
+        var asOfUtc = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        await repository.AddAsync(CreateItem(title: "Exact boundary", dueAtUtc: asOfUtc));
+
+        var items = await repository.GetOverdueAsync(asOfUtc);
+
+        Assert.Empty(items);
+    }
+
+    [Fact]
+    public async Task GetOverdueAsync_FutureDueDate_IsExcluded()
+    {
+        var repository = CreateEmptyRepository();
+        var asOfUtc = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        await repository.AddAsync(CreateItem(title: "Future", dueAtUtc: asOfUtc.AddMinutes(1)));
+
+        var items = await repository.GetOverdueAsync(asOfUtc);
+
+        Assert.Empty(items);
+    }
+
+    [Fact]
+    public async Task GetOverdueAsync_WithUserId_FiltersCaseInsensitivelyAndTrims()
+    {
+        var repository = CreateEmptyRepository();
+        var asOfUtc = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var aliceItem = CreateItem(title: "Alice", dueAtUtc: asOfUtc.AddHours(-1), userId: "alice");
+        await repository.AddAsync(aliceItem);
+        await repository.AddAsync(CreateItem(title: "Bob", dueAtUtc: asOfUtc.AddHours(-1), userId: "bob"));
+        await repository.AddAsync(CreateItem(title: "Shared", dueAtUtc: asOfUtc.AddHours(-1), userId: null));
+
+        var filtered = await repository.GetOverdueAsync(asOfUtc, "  ALICE  ");
+        var allWithWhitespace = await repository.GetOverdueAsync(asOfUtc, "   ");
+
+        var single = Assert.Single(filtered);
+        Assert.Equal(aliceItem.Id, single.Id);
+        Assert.Equal(3, allWithWhitespace.Count);
+    }
+
+    [Fact]
+    public async Task GetOverdueAsync_OrdersByPriorityDescending_ThenByCreationTime()
+    {
+        var repository = CreateEmptyRepository();
+        var asOfUtc = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var dueAt = asOfUtc.AddMinutes(-10);
+
+        await repository.AddAsync(CreateItem("Low", TodoPriority.Low, createdAtUtc: asOfUtc.AddHours(-5), dueAtUtc: dueAt));
+        await repository.AddAsync(CreateItem("High newer", TodoPriority.High, createdAtUtc: asOfUtc.AddHours(-1), dueAtUtc: dueAt));
+        await repository.AddAsync(CreateItem("Normal", TodoPriority.Normal, createdAtUtc: asOfUtc.AddHours(-3), dueAtUtc: dueAt));
+        await repository.AddAsync(CreateItem("High older", TodoPriority.High, createdAtUtc: asOfUtc.AddHours(-2), dueAtUtc: dueAt));
+
+        var titles = (await repository.GetOverdueAsync(asOfUtc)).Select(item => item.Title).ToList();
+
+        Assert.Equal(new[] { "High older", "High newer", "Normal", "Low" }, titles);
+    }
+
+    [Fact]
+    public async Task GetOverdueAsync_ReturnsCopies_ChangesDoNotAffectStoredItems()
+    {
+        var repository = CreateEmptyRepository();
+        var asOfUtc = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var item = CreateItem(title: "Original", dueAtUtc: asOfUtc.AddMinutes(-5));
+        await repository.AddAsync(item);
+
+        var overdue = await repository.GetOverdueAsync(asOfUtc);
+        overdue[0].Title = "Modified";
+
+        Assert.Equal("Original", (await repository.GetByIdAsync(item.Id))!.Title);
+    }
+
     // --- Aktualizace ---------------------------------------------------------------
 
     [Fact]
@@ -312,6 +429,7 @@ public sealed class InMemoryTodoRepositoryTests
         var token = cts.Token;
 
         await Assert.ThrowsAsync<OperationCanceledException>(() => repository.GetAllAsync(null, null, token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => repository.GetOverdueAsync(DateTimeOffset.UtcNow, null, token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => repository.GetByIdAsync(Guid.NewGuid(), token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => repository.AddAsync(CreateItem(), token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => repository.UpdateAsync(CreateItem(), token));

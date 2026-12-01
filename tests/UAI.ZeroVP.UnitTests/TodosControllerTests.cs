@@ -35,7 +35,9 @@ public sealed class TodosControllerTests
     private static TodoItem CreateEntity(
         string title = "Úkol",
         bool isCompleted = false,
-        TodoPriority priority = TodoPriority.Normal) => new()
+        TodoPriority priority = TodoPriority.Normal,
+        DateTimeOffset? dueAtUtc = null,
+        string? userId = null) => new()
     {
         Id = Guid.NewGuid(),
         Title = title,
@@ -43,6 +45,8 @@ public sealed class TodosControllerTests
         IsCompleted = isCompleted,
         CreatedAtUtc = CreatedAt,
         CompletedAtUtc = isCompleted ? CreatedAt : null,
+        DueAtUtc = dueAtUtc,
+        UserId = userId,
         UpdatedAtUtc = CreatedAt
     };
 
@@ -90,6 +94,66 @@ public sealed class TodosControllerTests
 
         var ok = Assert.IsType<OkObjectResult>(result.Result);
         Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<TodoItemDto>>(ok.Value));
+    }
+
+    // --- GetOverdue -------------------------------------------------------------
+
+    [Fact]
+    public async Task GetOverdue_ReturnsOkWithMappedItems_UsingTimeProvider()
+    {
+        var items = new[]
+        {
+            CreateEntity("Overdue 1", priority: TodoPriority.High, dueAtUtc: Now.AddHours(-2), userId: "alice"),
+            CreateEntity("Overdue 2", priority: TodoPriority.Normal, dueAtUtc: Now.AddMinutes(-15))
+        };
+        _repository
+            .Setup(r => r.GetOverdueAsync(Now, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(items);
+
+        var result = await _controller.GetOverdue(null, CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        Assert.Equal(StatusCodes.Status200OK, ok.StatusCode);
+        var dtos = Assert.IsAssignableFrom<IReadOnlyList<TodoItemDto>>(ok.Value);
+        Assert.Equal(items.Select(i => i.Id), dtos.Select(d => d.Id));
+        Assert.Equal(["Overdue 1", "Overdue 2"], dtos.Select(d => d.Title));
+        Assert.Equal(items.Select(i => i.DueAtUtc), dtos.Select(d => d.DueAtUtc));
+        Assert.Equal(items.Select(i => i.UserId), dtos.Select(d => d.UserId));
+        _repository.VerifyAll();
+    }
+
+    [Fact]
+    public async Task GetOverdue_WithUserIdAndCancellationToken_PassesArgumentsToRepository()
+    {
+        using var cts = new CancellationTokenSource();
+        var item = CreateEntity("Alice overdue", dueAtUtc: Now.AddMinutes(-5), userId: "alice");
+        _repository
+            .Setup(r => r.GetOverdueAsync(Now, "alice", cts.Token))
+            .ReturnsAsync([item]);
+
+        var result = await _controller.GetOverdue("alice", cts.Token);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        Assert.Equal(StatusCodes.Status200OK, ok.StatusCode);
+        var dtos = Assert.IsAssignableFrom<IReadOnlyList<TodoItemDto>>(ok.Value);
+        var dto = Assert.Single(dtos);
+        Assert.Equal(item.Id, dto.Id);
+        _repository.VerifyAll();
+    }
+
+    [Fact]
+    public async Task GetOverdue_EmptyResult_ReturnsOkWithEmptyList()
+    {
+        _repository
+            .Setup(r => r.GetOverdueAsync(Now, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var result = await _controller.GetOverdue(null, CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        Assert.Equal(StatusCodes.Status200OK, ok.StatusCode);
+        Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<TodoItemDto>>(ok.Value));
+        _repository.VerifyAll();
     }
 
     // --- GetById ----------------------------------------------------------------

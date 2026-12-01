@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 using UAI.ZeroVP.API.Mapping;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.DTO;
@@ -59,9 +59,11 @@ public sealed class TodosController : ControllerBase
         return item is null ? NotFoundTodo(id) : Ok(item.ToDto());
     }
 
+    // <param name="request"> musí být poslední: generátor OpenAPI (.NET 10) zapíše popis každého
+    // <param>, který nenajde mezi parametry operace (i CancellationToken), do popisu těla požadavku.
     /// <summary>Založí nový úkol.</summary>
-    /// <param name="request">Data pro vytvoření nového úkolu.</param>
     /// <param name="cancellationToken">Token pro zrušení operace.</param>
+    /// <param name="request">Data pro vytvoření nového úkolu.</param>
     /// <response code="201">Úkol byl vytvořen; hlavička <c>Location</c> odkazuje na nový zdroj.</response>
     /// <response code="400">Vstupní data neprošla validací.</response>
     [HttpPost]
@@ -80,8 +82,8 @@ public sealed class TodosController : ControllerBase
     }
 
     /// <summary>Vytvoří týdenní řadu opakujících se úkolů.</summary>
-    /// <param name="request">Data pro vytvoření série úkolů včetně prvního termínu a počtu opakování.</param>
     /// <param name="cancellationToken">Token pro zrušení operace.</param>
+    /// <param name="request">Data pro vytvoření série úkolů včetně prvního termínu a počtu opakování.</param>
     /// <response code="201">Řada úkolů byla vytvořena; hlavička <c>Location</c> odkazuje na seznam úkolů.</response>
     /// <response code="400">Vstupní data neprošla validací.</response>
     [HttpPost("repeat")]
@@ -102,8 +104,8 @@ public sealed class TodosController : ControllerBase
 
     /// <summary>Přepíše existující úkol novými hodnotami.</summary>
     /// <param name="id">Jednoznačný identifikátor úkolu.</param>
-    /// <param name="request">Nová data pro úplnou aktualizaci úkolu.</param>
     /// <param name="cancellationToken">Token pro zrušení operace.</param>
+    /// <param name="request">Nová data pro úplnou aktualizaci úkolu.</param>
     /// <response code="200">Aktualizovaný úkol.</response>
     /// <response code="400">Vstupní data neprošla validací.</response>
     /// <response code="404">Úkol se zadaným identifikátorem neexistuje.</response>

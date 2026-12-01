@@ -77,7 +77,7 @@
         ],
         "summary": "Založí nový úkol.",
         "requestBody": {
-          "description": "Token pro zrušení operace.",
+          "description": "Data pro vytvoření nového úkolu.",
           "content": {
             "application/json": {
               "schema": {
@@ -181,7 +181,7 @@
           }
         ],
         "requestBody": {
-          "description": "Token pro zrušení operace.",
+          "description": "Nová data pro úplnou aktualizaci úkolu.",
           "content": {
             "application/json": {
               "schema": {
@@ -255,7 +255,7 @@
           "204": {
             "description": "Úkol byl smazán.",
             "content": {
-              "application/json": {}
+              "application/json": { }
             }
           },
           "404": {
@@ -278,7 +278,7 @@
         ],
         "summary": "Vytvoří týdenní řadu opakujících se úkolů.",
         "requestBody": {
-          "description": "Token pro zrušení operace.",
+          "description": "Data pro vytvoření série úkolů včetně prvního termínu a počtu opakování.",
           "content": {
             "application/json": {
               "schema": {
@@ -500,7 +500,7 @@
             "format": "int32"
           }
         },
-        "description": "Informace o běžící instanci API.\nVe výuce Dockeru slouží k tomu, aby bylo vidět, která replika kontejneru\npožadavek obsloužila a že každá má vlastní (prázdnou) paměť."
+        "description": "Informace o běžící instanci API.\nPři souběžném běhu více instancí ukazuje, která z nich požadavek obsloužila.\nKaždá instance drží úkoly ve vlastní paměti procesu; sdílený JSON soubor\nnačte při startu a uloží při korektním vypnutí."
       },
       "ProblemDetails": {
         "type": "object",

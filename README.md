@@ -60,9 +60,10 @@ flowchart LR
     API --> Data
     API --> DTO
     Tests --> API
+    Tests --> Data
 ```
 
-Šipka znamená „odkazuje na“. Reference vedou jedním směrem: **DTO ← Data ← API ← UnitTests**.
+Šipka znamená „odkazuje na“. Reference vedou jedním směrem: **DTO ← Data ← API ← UnitTests** (testy odkazují i přímo na Data).
 
 | Projekt | Typ | Obsah | Závislosti |
 |---|---|---|---|
@@ -227,8 +228,8 @@ interaktivní rozhraní na `/swagger`; druhý generátor dokumentu se nepoužív
 * Ověřený snapshot specifikace je uložen v [`docs/openapi.json`](docs/openapi.json). Po změně API ho přegenerujte:
 
   ```bash
-  dotnet run --project src/UAI.ZeroVP.API &
-  curl -s http://localhost:5258/openapi/v1.json | python3 -m json.tool --indent 2 --no-ensure-ascii > docs/openapi.json
+  dotnet run --project src/UAI.ZeroVP.API                                   # terminál 1
+  curl -s http://localhost:5258/openapi/v1.json -o docs/openapi.json        # terminál 2, až API naběhne
   ```
 
 Swagger je zapnutý v prostředí Development a vypnutý v Production. Přepíná se nastavením nebo proměnnou prostředí:
@@ -267,12 +268,17 @@ dotnet test UAI.ZeroVP.sln -c Release
 
 ### Ověřovací skript `verify-and-test.ps1`
 
-Pomocný skript workflow `/issue-to-pr` (vyžaduje PowerShell 7 – `pwsh`, i na macOS/Linuxu) dělá tři věci:
+Pomocný skript workflow `/issue-to-pr` běží ve Windows PowerShellu 5.1 (`powershell`, součást Windows)
+i v PowerShellu 7+ (`pwsh`, Windows/macOS/Linux). Dělá tři věci:
 1. kontroluje (a opravuje) UTF-8 s BOM u změněných `.cs` souborů,
 2. spouští `git diff --check`,
 3. spouští testy v Release a vypíše chyby kompilátoru i neúspěšné testy ve strukturované podobě.
 
-```bash
+```powershell
+# Windows PowerShell 5.1
+powershell -NoProfile -ExecutionPolicy Bypass -File skills/issue-to-pr/scripts/verify-and-test.ps1
+
+# PowerShell 7+ (Windows, macOS, Linux)
 pwsh skills/issue-to-pr/scripts/verify-and-test.ps1                 # vše
 pwsh skills/issue-to-pr/scripts/verify-and-test.ps1 -CheckOnly      # BOM jen kontroluje, neopravuje
 pwsh skills/issue-to-pr/scripts/verify-and-test.ps1 -Filter "FullyQualifiedName~Mcp"

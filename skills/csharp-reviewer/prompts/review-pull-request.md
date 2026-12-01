@@ -28,6 +28,14 @@ Do not create, edit or delete any file.
 
 (`none` when the PR body has no `Closes #<id>`; `unavailable (#<id>)` when it could not be fetched.)
 
+## UTF-8 BOM Byte Check (added / modified `.cs` blobs at head)
+
+```text
+{{bom_check}}
+```
+
+(`OK <path>` = starts with `EF BB BF`; `MISSING_BOM <path>` = does not; `unavailable` when the head could not be fetched.)
+
 ## Constitution
 
 {{soul_md}}
@@ -58,7 +66,8 @@ whenever the diff context is not enough. Cite every finding as `File:line` in th
 - [ ] Every public type and member has English `/// <summary>` (plus `<param>`, `<response code>`, `<example>` like neighbours); no `CS1591`.
 - [ ] MCP tools keep `[McpServerTool(Name = "...", ReadOnly = true)]`, `[Description]` on method and every parameter, throw `McpException` with the id.
 - [ ] Lock-free `TryGetValue` + `TryUpdate` loop and all-or-nothing `AddRangeAsync` rollback preserved.
-- [ ] Changed `.cs` files keep UTF-8 BOM (a diff that removes `﻿` from line 1 is a finding); no `#pragma warning disable`,
+- [ ] Added and modified `.cs` files have a UTF-8 BOM: every `MISSING_BOM` line of the byte check is a finding at `<path>:1`
+      (trust the byte check, not the diff text; if it is `unavailable`, say so in the Summary); no `#pragma warning disable`,
       `#nullable disable`, `!` null-forgiving operator or `NoWarn`; no whitespace errors.
 
 ### Dimension 3 – Tests

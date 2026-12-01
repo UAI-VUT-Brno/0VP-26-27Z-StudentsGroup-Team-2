@@ -101,20 +101,50 @@ Pick the first mode the current runtime supports:
 
    No match → `linked_issue: none`. The reviewer then skips acceptance-criteria traceability and records a `SUGGESTION`
    that the PR body has no `Closes #<id>`. A linked issue that cannot be fetched → keep going with `linked_issue: unavailable (#<id>)`.
-4. **Head snapshot for full-file context.** Make the PR head commit readable without checking it out:
+4. **Head and base snapshot for full-file context.** Make the PR head commit and a fresh base branch readable without checking anything out.
+   `pull/<PR>/head` only updates `FETCH_HEAD`, so the base branch is fetched separately to keep `origin/<baseRefName>` current.
+   Keep the revision quoted: unquoted, Windows PowerShell parses `{commit}` as a script block and `git` exits with `129`.
 
    ```bash
    git fetch --no-tags origin "pull/<PR>/head"
-   git cat-file -e <headRefOid>^{commit}
+   git fetch --no-tags origin "<baseRefName>"
+   git cat-file -e "<headRefOid>^{commit}"
    ```
 
    The subagent then reads full files with `git show <headRefOid>:<path>` and the base with `git show origin/<baseRefName>:<path>`.
-   If the fetch fails, continue: the reviewer falls back to the diff plus the files on the local checkout and states this in its Summary.
+   If a fetch fails, continue: the reviewer falls back to the diff plus the files on the local checkout and states this in its Summary.
+5. **UTF-8 BOM byte check.** The diff cannot show a missing BOM on an added file, and `U+FEFF` is often invisible or stripped in diff text,
+   so check the leading bytes of every added or modified `.cs` blob at the PR head (same rule as `skills/issue-to-pr/scripts/verify-and-test.ps1`):
+
+   ```bash
+   git diff --name-only --diff-filter=AMR "origin/<baseRefName>...<headRefOid>" -- '*.cs' |
+   while IFS= read -r f; do
+     if [ "$(git cat-file blob "<headRefOid>:$f" | head -c 3 | od -An -tx1 | tr -d ' \n')" = "efbbbf" ]; then
+       echo "OK $f"
+     else
+       echo "MISSING_BOM $f"
+     fi
+   done
+   ```
+
+   On Windows PowerShell pipelines re-encode native output, so redirect the blob through `cmd` and read raw bytes:
+
+   ```powershell
+   git diff --name-only --diff-filter=AMR "origin/<baseRefName>...<headRefOid>" -- '*.cs' | ForEach-Object {
+       $tmp = [System.IO.Path]::GetTempFileName()
+       cmd /c "git cat-file blob `"<headRefOid>:$_`" > `"$tmp`""
+       $b = [System.IO.File]::ReadAllBytes($tmp)
+       Remove-Item -LiteralPath $tmp
+       if ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF) { "OK $_" } else { "MISSING_BOM $_" }
+   }
+   ```
+
+   The output lines are `bom_check`. No `.cs` changes → `bom_check: no .cs files changed`. Step 4 failed → `bom_check: unavailable`.
 
 ## Stage 3 – Read-only review (`csharp-pr-reviewer`)
 
 Fill in `prompts/review-pull-request.md` (replace every `{{...}}` placeholder) with the PR JSON, the diff, the linked issue JSON,
-`SOUL.md`, `head_sha` = `headRefOid` and `base_ref` = `baseRefName`, then invoke `csharp-pr-reviewer`.
+`SOUL.md`, the `bom_check` result, `head_sha` = `headRefOid` and `base_ref` = `baseRefName`, then invoke `csharp-pr-reviewer`.
 
 ## Stage 4 – Validate & post the review comment
 
@@ -128,7 +158,13 @@ Fill in `prompts/review-pull-request.md` (replace every `{{...}}` placeholder) w
    body_file="$(mktemp "${TMPDIR:-/tmp}/csharp-review-<PR>.XXXXXX")"
    ```
 
-   On Windows PowerShell use `$bodyFile = [System.IO.Path]::GetTempFileName()`.
+   On Windows PowerShell use `$bodyFile = [System.IO.Path]::GetTempFileName()` and write the body explicitly as UTF-8 without BOM,
+   because `Set-Content` / `Out-File` in Windows PowerShell 5.1 default to ANSI or UTF-16LE and garble `->` and dashes:
+
+   ```powershell
+   [System.IO.File]::WriteAllText($bodyFile, $content, [System.Text.UTF8Encoding]::new($false))
+   ```
+
    The body is the validated report followed by this footer:
 
    ```markdown
@@ -154,7 +190,7 @@ Stop immediately, post nothing, change nothing. Print the stage, the reason, the
 ```text
 /csharp-reviewer #<PR> finished
 Pull Request:   <PR URL>
-Linked issue:   #<id> | none
+Linked issue:   #<id>[, #<id>...] | none
 Findings:       <n> BLOCKING, <m> SUGGESTION
 Verdict:        APPROVED | CHANGES_REQUESTED
 Comment:        <comment URL>

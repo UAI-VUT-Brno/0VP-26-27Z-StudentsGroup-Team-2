@@ -1,0 +1,113 @@
+# Prompt: SOUL.md Pull Request review
+
+Used by: `csharp-pr-reviewer` (`/csharp-reviewer` Stage 3).
+The orchestrator replaces every `{{...}}` placeholder before sending.
+
+---
+
+Perform a read-only review of Pull Request **#{{pr_number}} – {{pr_title}}** (`{{head_ref}}` → `{{base_ref}}`, head `{{head_sha}}`).
+Do not create, edit or delete any file.
+
+## Pull Request
+
+```json
+{{pr_json}}
+```
+
+## Unified Diff (`gh pr diff {{pr_number}}`)
+
+```diff
+{{pr_diff}}
+```
+
+## Linked Issue (acceptance criteria source)
+
+```json
+{{linked_issue_json}}
+```
+
+(`none` when the PR body has no `Closes #<id>`; `unavailable (#<id>)` when it could not be fetched.)
+
+## Constitution
+
+{{soul_md}}
+
+---
+
+## Audit Dimensions
+
+Read changed files in full with `git show {{head_sha}}:<path>` and compare with `git show origin/{{base_ref}}:<path>`
+whenever the diff context is not enough. Cite every finding as `File:line` in the head version.
+
+### Dimension 1 – Architectural Layering
+
+- [ ] `ProjectReference`s stay one-way: `DTO <- Data <- API <- UnitTests` (`DTO` references nothing, `Data` never references `API`).
+- [ ] No new `.csproj` project or NuGet package unless the linked issue explicitly requests it.
+- [ ] No `using UAI.ZeroVP.Data.InMemory` in controllers or `TodoMcpTools`; data access only through `ITodoRepository`.
+- [ ] `InMemoryTodoRepository` stays registered as a singleton (`AddInMemoryTodoData`); constructor injection stays focused.
+- [ ] Controllers and MCP tools return DTOs mapped via `TodoMapper`, never `TodoItem`.
+
+### Dimension 2 – C# & .NET 10 Code Quality
+
+- [ ] Every new or changed `TodoItem` property walks all seven steps of `SOUL.md` §3.1: XML doc, `Clone()`, `TodoItemDto`,
+      request DTOs with DataAnnotations, all four `TodoMapper` methods (`ToDto`, `ToEntity`, `ToEntities`, `ApplyTo`),
+      nullable or defaulted for backward-compatible `todos.json`, seed kept at exactly **18** items.
+- [ ] Zero `DateTimeOffset.UtcNow`, `DateTime.UtcNow` or `DateTime.Now` in `src/`; time comes from `TimeProvider` or `nowUtc`.
+- [ ] Validation uses DataAnnotations on DTOs (no manual `if` checks in actions); errors are RFC 9457 `ProblemDetails` /
+      `ValidationProblemDetails`; `[ProducesResponseType]` for every status code; `{id:guid}`; `CancellationToken` passed through.
+- [ ] Every public type and member has English `/// <summary>` (plus `<param>`, `<response code>`, `<example>` like neighbours); no `CS1591`.
+- [ ] MCP tools keep `[McpServerTool(Name = "...", ReadOnly = true)]`, `[Description]` on method and every parameter, throw `McpException` with the id.
+- [ ] Lock-free `TryGetValue` + `TryUpdate` loop and all-or-nothing `AddRangeAsync` rollback preserved.
+- [ ] Changed `.cs` files keep UTF-8 BOM (a diff that removes `﻿` from line 1 is a finding); no `#pragma warning disable`,
+      `#nullable disable`, `!` null-forgiving operator or `NoWarn`; no whitespace errors.
+
+### Dimension 3 – Tests
+
+- [ ] Every acceptance criterion and checkbox of the linked issue maps to production code and at least one verifying test.
+- [ ] Controller and MCP unit tests use `new Mock<ITodoRepository>(MockBehavior.Strict)` with every optional argument explicit in `Setup` / `Verify`.
+- [ ] New or changed DataAnnotations are exercised via `Validator.TryValidateObject(..., validateAllProperties: true)` or HTTP integration tests.
+- [ ] Happy path, 400, 404 and issue edge cases are asserted meaningfully (no tautologies); names follow `Method_Scenario_ExpectedResult`.
+- [ ] Zero existing tests or assertions deleted, skipped (`Skip =`) or weakened.
+
+### Dimension 4 – Review Boundaries & Documentation
+
+- [ ] The diff touches no protected path (`SOUL.md`, `skills/`, `.github/`, `.agents/`, `WORKLOG.md`, `todos.json`, `bin/`, `obj/`, `.vs/`, `.env`)
+      unless the linked issue is explicitly about that path.
+- [ ] If a REST or MCP contract changed, the Czech `README.md` and `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http` match routes, parameters and status codes.
+- [ ] Severity follows `SOUL.md` §5: `BLOCKING` only for its listed triggers and unmet criteria, everything else `SUGGESTION`.
+
+## Output (return exactly this format)
+
+```markdown
+## C# Review – PR #{{pr_number}}
+
+### Summary
+<2–4 sentences: what the PR changes, linked issue, overall assessment.>
+
+### Layering Check
+| Rule | Status | Evidence |
+| ----- | ----- | ----- |
+| One-way `DTO <- Data <- API <- UnitTests` references | PASS / FAIL / N/A | `File:line` or `no .csproj changes` |
+| No `UAI.ZeroVP.Data.InMemory` in controllers / MCP tools | PASS / FAIL / N/A | ... |
+| Singleton repository lifecycle | PASS / FAIL / N/A | ... |
+| No new projects / NuGet packages without issue request | PASS / FAIL / N/A | ... |
+
+### Acceptance Criteria
+| # | Criterion | Implementation (`File:line`) | Test (`Class.Method`) | Status |
+| ----- | ----- | ----- | ----- | ----- |
+| 1 | ... | `src/...:42` | `...Tests.Method_Scenario_ExpectedResult` | MET / PARTIAL / MISSING |
+
+*(Write `No linked issue.` instead of the table when the linked issue is `none` or `unavailable`.)*
+
+### Code Quality & Test Findings
+| # | Severity | File:line | Finding | Required fix |
+| ----- | ----- | ----- | ----- | ----- |
+| 1 | BLOCKING | `src/...:18` | ... | ... |
+
+*(Write `none` instead of the table if there are no findings.)*
+
+### Verdict
+Blocking count: <n>
+Suggestion count: <m>
+Verdict: APPROVED | CHANGES_REQUESTED
+```

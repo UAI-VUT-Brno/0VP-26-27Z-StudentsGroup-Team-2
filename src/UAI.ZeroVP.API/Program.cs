@@ -52,6 +52,11 @@ try
             options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
         });
 
+    // The OpenAPI generator reads the minimal-API JSON options, not the MVC ones above,
+    // so the same converter is needed here for enums to be documented as strings.
+    builder.Services.ConfigureHttpJsonOptions(options =>
+        options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+
     // Jednotné chybové odpovědi ve formátu ProblemDetails (RFC 9457).
     builder.Services.AddProblemDetails();
 
@@ -83,8 +88,9 @@ try
             {
                 Title = "UAI.ZeroVP – ToDo API",
                 Version = "v1",
-                Description = "Ukázkové API pro výuku Dockeru. Data jsou uložena pouze "
-                            + "v paměti procesu a po zastavení kontejneru se ztratí."
+                Description = "Ukázkové ToDo API (3vrstvá architektura DTO ← Data ← API). "
+                            + "Úkoly se drží v paměti procesu a při korektním vypnutí se ukládají "
+                            + "do JSON souboru (Todo:StorageFilePath). Read-only MCP server je na /mcp."
             };
 
             return Task.CompletedTask;

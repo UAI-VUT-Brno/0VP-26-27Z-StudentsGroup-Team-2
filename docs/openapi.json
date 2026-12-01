@@ -1,0 +1,828 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "UAI.ZeroVP – ToDo API",
+    "description": "Ukázkové ToDo API (3vrstvá architektura DTO ← Data ← API). Úkoly se drží v paměti procesu a při korektním vypnutí se ukládají do JSON souboru (Todo:StorageFilePath). Read-only MCP server je na /mcp.",
+    "version": "v1"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:5258/"
+    }
+  ],
+  "paths": {
+    "/api/info": {
+      "get": {
+        "tags": [
+          "Info"
+        ],
+        "summary": "Vrátí informace o běžící instanci API.",
+        "responses": {
+          "200": {
+            "description": "Popis instance včetně počtu úkolů v paměti.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceInfoDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/todos": {
+      "get": {
+        "tags": [
+          "Todos"
+        ],
+        "summary": "Vrátí seznam úkolů, volitelně filtrovaný podle stavu dokončení a uživatele („Moje úkoly“).",
+        "parameters": [
+          {
+            "name": "isCompleted",
+            "in": "query",
+            "description": "Filtr `true`/`false`; vynechání znamená bez filtru.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "query",
+            "description": "Identifikátor uživatele; vrátí jen jeho úkoly. Vynechání znamená úkoly všech uživatelů.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Seznam úkolů seřazený podle priority a data vzniku.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TodoItemDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Todos"
+        ],
+        "summary": "Založí nový úkol.",
+        "requestBody": {
+          "description": "Data pro vytvoření nového úkolu.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTodoItemRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTodoItemRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTodoItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Úkol byl vytvořen; hlavička `Location` odkazuje na nový zdroj.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoItemDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Vstupní data neprošla validací.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/todos/{id}": {
+      "get": {
+        "tags": [
+          "Todos"
+        ],
+        "summary": "Vrátí jeden úkol podle identifikátoru.",
+        "operationId": "GetById",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Jednoznačný identifikátor úkolu.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Nalezený úkol.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoItemDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Úkol se zadaným identifikátorem neexistuje.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Todos"
+        ],
+        "summary": "Přepíše existující úkol novými hodnotami.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Jednoznačný identifikátor úkolu.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Nová data pro úplnou aktualizaci úkolu.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTodoItemRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTodoItemRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTodoItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Aktualizovaný úkol.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoItemDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Vstupní data neprošla validací.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Úkol se zadaným identifikátorem neexistuje.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Todos"
+        ],
+        "summary": "Smaže úkol.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Jednoznačný identifikátor úkolu.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Úkol byl smazán.",
+            "content": {
+              "application/json": { }
+            }
+          },
+          "404": {
+            "description": "Úkol se zadaným identifikátorem neexistuje.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/todos/repeat": {
+      "post": {
+        "tags": [
+          "Todos"
+        ],
+        "summary": "Vytvoří týdenní řadu opakujících se úkolů.",
+        "requestBody": {
+          "description": "Data pro vytvoření série úkolů včetně prvního termínu a počtu opakování.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepeatTodoItemRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepeatTodoItemRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepeatTodoItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Řada úkolů byla vytvořena; hlavička `Location` odkazuje na seznam úkolů.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TodoItemDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Vstupní data neprošla validací.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/todos/{id}/complete": {
+      "post": {
+        "tags": [
+          "Todos"
+        ],
+        "summary": "Označí úkol za dokončený.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Jednoznačný identifikátor úkolu.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Úkol po změně stavu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoItemDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Úkol se zadaným identifikátorem neexistuje.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CreateTodoItemRequest": {
+        "required": [
+          "title"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "examples": [
+              "Dokončit semestrální projekt"
+            ],
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string",
+            "description": "            Krátký název úkolu. Povinný, 1–200 znaků.\n            Záměrně bez klíčového slova required: to vynucuje už deserializace JSON,\ntakže úplně chybějící pole by skončilo chybou deserializace a hláška\nz [Required] by se ke klientovi nikdy nedostala."
+          },
+          "description": {
+            "examples": [
+              "Doplnit OpenAPI dokumentaci a otestovat ve Swagger UI."
+            ],
+            "maxLength": 1000,
+            "minLength": 0,
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Volitelný popis, maximálně 1000 znaků."
+          },
+          "priority": {
+            "description": "Priorita úkolu. Výchozí hodnota je TodoPriority.Normal.",
+            "examples": [
+              "Normal"
+            ],
+            "$ref": "#/components/schemas/TodoPriority"
+          },
+          "userId": {
+            "examples": [
+              "jan.novak"
+            ],
+            "maxLength": 200,
+            "minLength": 0,
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Volitelný identifikátor uživatele, kterému úkol patří, maximálně 200 znaků."
+          }
+        },
+        "description": "Vstup pro vytvoření nového úkolu (HTTP POST /api/todos).\nValidační atributy vyhodnocuje ASP.NET Core automaticky díky `[ApiController]`."
+      },
+      "InstanceInfoDto": {
+        "required": [
+          "instanceId",
+          "machineName",
+          "environment",
+          "version",
+          "utcNow",
+          "uptime",
+          "todoCount"
+        ],
+        "type": "object",
+        "properties": {
+          "instanceId": {
+            "examples": [
+              "instance-1"
+            ],
+            "type": "string",
+            "description": "Jednoznačný identifikátor instance (z konfigurace InstanceId, jinak kombinace stroje a PID)."
+          },
+          "machineName": {
+            "examples": [
+              "zerovp-app-6d8b9"
+            ],
+            "type": "string",
+            "description": "Jméno stroje – v kontejneru odpovídá jeho hostname (zkrácené ID kontejneru)."
+          },
+          "processId": {
+            "examples": [
+              12345
+            ],
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Identifikátor běžícího procesu (PID) – odliší více lokálních instancí na stejném stroji.",
+            "format": "int32"
+          },
+          "environment": {
+            "examples": [
+              "Development"
+            ],
+            "type": "string",
+            "description": "Název prostředí ASP.NET Core (Development / Production / ...)."
+          },
+          "version": {
+            "examples": [
+              "1.0.0"
+            ],
+            "type": "string",
+            "description": "Verze sestavení API."
+          },
+          "utcNow": {
+            "examples": [
+              "2026-10-12T12:00:00Z"
+            ],
+            "type": "string",
+            "description": "Aktuální čas instance v UTC.",
+            "format": "date-time"
+          },
+          "uptime": {
+            "examples": [
+              "01:23:45"
+            ],
+            "pattern": "^-?(\\d+\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$",
+            "type": "string",
+            "description": "Doba běhu procesu – po restartu kontejneru se vynuluje."
+          },
+          "todoCount": {
+            "examples": [
+              3
+            ],
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Počet úkolů, které má tato instance právě v paměti.",
+            "format": "int32"
+          }
+        },
+        "description": "Informace o běžící instanci API.\nPři souběžném běhu více instancí ukazuje, která z nich požadavek obsloužila.\nKaždá instance drží úkoly ve vlastní paměti procesu; sdílený JSON soubor\nnačte při startu a uloží při korektním vypnutí."
+      },
+      "ProblemDetails": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "instance": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "RepeatTodoItemRequest": {
+        "required": [
+          "title",
+          "firstDueAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "examples": [
+              "Odevzdat týdenní report"
+            ],
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string",
+            "description": "Krátký název úkolu. Povinný, 1–200 znaků."
+          },
+          "description": {
+            "examples": [
+              "Shrnout, co tým za týden udělal."
+            ],
+            "maxLength": 1000,
+            "minLength": 0,
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Volitelný popis, maximálně 1000 znaků."
+          },
+          "priority": {
+            "description": "Priorita úkolu. Výchozí hodnota je TodoPriority.Normal.",
+            "examples": [
+              "Normal"
+            ],
+            "$ref": "#/components/schemas/TodoPriority"
+          },
+          "firstDueAtUtc": {
+            "examples": [
+              "2026-10-19T09:00:00Z"
+            ],
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Termín prvního výskytu (UTC). Povinný – nullable typ je zde proto,\naby chybějící hodnota skončila standardní validační chybou 400.",
+            "format": "date-time"
+          },
+          "repeatCount": {
+            "examples": [
+              3
+            ],
+            "maximum": 52,
+            "minimum": 1,
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Počet dalších týdenních opakování po prvním výskytu, 1–52.",
+            "format": "int32"
+          },
+          "userId": {
+            "examples": [
+              "jan.novak"
+            ],
+            "maxLength": 200,
+            "minLength": 0,
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Volitelný identifikátor uživatele, kterému úkol patří, maximálně 200 znaků."
+          }
+        },
+        "description": "Vstup pro vytvoření týdenní řady úkolů (HTTP POST /api/todos/repeat).\nVznikne první výskyt a int RepeatTodoItemRequest.RepeatCount dalších, každý o 7 dní později.\nValidační atributy vyhodnocuje ASP.NET Core automaticky díky `[ApiController]`."
+      },
+      "TodoItemDto": {
+        "required": [
+          "id",
+          "title"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "examples": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ],
+            "type": "string",
+            "description": "Jednoznačný identifikátor úkolu.",
+            "format": "uuid"
+          },
+          "title": {
+            "examples": [
+              "Dokončit semestrální projekt"
+            ],
+            "type": "string",
+            "description": "Krátký název úkolu."
+          },
+          "description": {
+            "examples": [
+              "Doplnit OpenAPI dokumentaci a otestovat ve Swagger UI."
+            ],
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Volitelný podrobnější popis."
+          },
+          "priority": {
+            "description": "Priorita úkolu.",
+            "examples": [
+              "Normal"
+            ],
+            "$ref": "#/components/schemas/TodoPriority"
+          },
+          "isCompleted": {
+            "examples": [
+              false
+            ],
+            "type": "boolean",
+            "description": "Příznak, zda je úkol hotový."
+          },
+          "createdAtUtc": {
+            "examples": [
+              "2026-10-12T12:00:00Z"
+            ],
+            "type": "string",
+            "description": "Okamžik vytvoření (UTC).",
+            "format": "date-time"
+          },
+          "completedAtUtc": {
+            "examples": [
+              null
+            ],
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Okamžik dokončení (UTC), nebo `null` pokud úkol hotový není.",
+            "format": "date-time"
+          },
+          "dueAtUtc": {
+            "examples": [
+              "2026-10-19T09:00:00Z"
+            ],
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Termín splnění (UTC), nebo `null` pokud úkol termín nemá.",
+            "format": "date-time"
+          },
+          "userId": {
+            "examples": [
+              "jan.novak"
+            ],
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Identifikátor uživatele, kterému úkol patří, nebo `null`."
+          }
+        },
+        "description": "Úkol tak, jak ho API vrací klientovi.\nZáměrně neobsahuje interní sloupce entity (např. `UpdatedAtUtc`) –\nto je hlavní důvod, proč DTO existuje jako samostatná vrstva."
+      },
+      "TodoPriority": {
+        "enum": [
+          "Low",
+          "Normal",
+          "High"
+        ],
+        "description": "Priorita úkolu. Sdílený výčet – používá ho jak API kontrakt, tak datová vrstva."
+      },
+      "UpdateTodoItemRequest": {
+        "required": [
+          "title"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "examples": [
+              "Dokončit semestrální projekt"
+            ],
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string",
+            "description": "            Krátký název úkolu. Povinný, 1–200 znaků.\n            Bez klíčového slova required ze stejného důvodu jako\nu string CreateTodoItemRequest.Title."
+          },
+          "description": {
+            "examples": [
+              "Doplnit OpenAPI dokumentaci a otestovat ve Swagger UI."
+            ],
+            "maxLength": 1000,
+            "minLength": 0,
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Volitelný popis, maximálně 1000 znaků."
+          },
+          "priority": {
+            "description": "Priorita úkolu.",
+            "examples": [
+              "High"
+            ],
+            "$ref": "#/components/schemas/TodoPriority"
+          },
+          "isCompleted": {
+            "examples": [
+              true
+            ],
+            "type": "boolean",
+            "description": "Příznak dokončení úkolu."
+          },
+          "userId": {
+            "examples": [
+              "jan.novak"
+            ],
+            "maxLength": 200,
+            "minLength": 0,
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Volitelný identifikátor uživatele, kterému úkol patří, maximálně 200 znaků."
+          }
+        },
+        "description": "Vstup pro úplnou aktualizaci úkolu (HTTP PUT /api/todos/{id}).\nJde o \"full update\" – neposlané hodnoty se přepíší výchozími."
+      },
+      "ValidationProblemDetails": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "instance": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "errors": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "Info"
+    },
+    {
+      "name": "Todos"
+    }
+  ]
+}

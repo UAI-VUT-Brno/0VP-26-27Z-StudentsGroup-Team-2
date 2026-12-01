@@ -1,64 +1,101 @@
-# UAI.ZeroVP – ukázkové API pro výuku Dockeru
+# UAI.ZeroVP – ToDo API (.NET 10) s read-only MCP serverem
 
 [![CI](https://github.com/UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-2/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-2/actions/workflows/ci.yml?query=branch%3Amain)
 
-Jednoduché REST API pro správu úkolů (ToDo), rozdělené do tří projektů.
-Slouží jako výchozí bod pro navazující lekce o kontejnerizaci.
+REST API pro správu úkolů (ToDo) v .NET 10, rozdělené do tří vrstev (`DTO ← Data ← API`).
+Úkoly se ukládají do JSON souboru a aplikace běží ve více instancích lokálně i v Dockeru.
+Pro AI asistenty nabízí read-only MCP server.
+Součástí repozitáře je i agentní workflow `/issue-to-pr`, které z GitHub issue vytvoří pull request.
+
+## Dokumentace
+
+| Dokument | Obsah |
+|---|---|
+| [`SOUL.md`](SOUL.md) | „Ústava“ pro AI agenty v repozitáři – role, vrstvení, konvence C#/.NET 10, standardy testů a review |
+| [`docs/mcp.md`](docs/mcp.md) | MCP server `/mcp` – nástroje, schémata, chybové stavy, připojení klientů, MCP Inspector |
+| [`docs/openapi.json`](docs/openapi.json) | Ověřený snapshot specifikace OpenAPI 3.1 (export z `/openapi/v1.json`) |
+| [`docs/benchmark-report.md`](docs/benchmark-report.md) | Technická zpráva: srovnání `/issue-to-pr` a interaktivního GitHub Copilota |
+| [`docs/issue-to-pr.md`](docs/issue-to-pr.md) | Vyhodnocení workflow `/issue-to-pr` a automatického C# revieweru |
+| [`WORKLOG.md`](WORKLOG.md) | Evidence práce týmu, PR a code review |
+| [`tests/load-tests/README.md`](tests/load-tests/README.md) | Zátěžové testy v k6 |
 
 ## Struktura repozitáře
 
 ```text
-UAI.ZeroVP.sln                 solution – zůstává v kořeni
-Dockerfile                     vícefázový produkční build kontejneru
-compose.yaml                   Docker Compose pro běh multi-instance API
-src/                           zdrojový kód aplikace
-├─ UAI.ZeroVP.DTO/             kontrakt API
-├─ UAI.ZeroVP.Data/            entita a paměťové/souborové úložiště
-└─ UAI.ZeroVP.API/             webové API, kontrolery, mapování
-case-study-a-dockerfile/       výuka – vrstvení Dockerfile
-case-study-b-tooling/          výuka – nástroje a workflow
-case-study-c-configuration/    výuka – konfigurace aplikace
+UAI.ZeroVP.sln                      solution – sestavuje se vždy z kořene
+SOUL.md                             pravidla pro AI agenty (konvence, vrstvení, review)
+WORKLOG.md                          evidence práce týmu
+Dockerfile                          vícefázový build kontejneru
+compose.yaml                        Docker Compose – dvě instance API se sdíleným svazkem
+.github/
+├─ workflows/ci.yml                 CI: restore → bezpečnostní sken → build → test
+└─ prompts/                         slash příkazy pro GitHub Copilot (VS Code)
+.agents/skills.json                 registrace skillů pro Antigravity
+skills/
+└─ issue-to-pr/                     workflow /issue-to-pr (SKILL.md, agents/, prompts/, rules/, scripts/)
+src/
+├─ UAI.ZeroVP.DTO/                  kontrakt API (DTO, výčet TodoPriority)
+├─ UAI.ZeroVP.Data/                 entita, ITodoRepository, paměťové úložiště + JSON perzistence
+└─ UAI.ZeroVP.API/                  kontrolery, mapování, middleware, MCP nástroje, Program.cs
+tests/
+├─ UAI.ZeroVP.UnitTests/            xUnit + Moq – unit a integrační testy (174 testů)
+└─ load-tests/                      zátěžové testy k6
+docs/
+├─ mcp.md                           dokumentace MCP serveru
+├─ openapi.json                     snapshot specifikace OpenAPI
+├─ benchmark-report.md              srovnávací technická zpráva
+├─ issue-to-pr.md                   vyhodnocení /issue-to-pr a C# revieweru
+└─ benchmark/transcripts/           záznamy běhů agentů
 ```
 
-Aplikace i výukové materiály sdílejí jeden kontext, proto se **sestavuje vždy
-z kořene repozitáře** – jak `dotnet build`, tak `docker build`. Podrobnosti
-v sekci [Výukové materiály k Dockeru](#výukové-materiály-k-dockeru).
+## Architektura (3 vrstvy)
+
+```mermaid
+flowchart LR
+    DTO["UAI.ZeroVP.DTO<br/>kontrakt API"]
+    Data["UAI.ZeroVP.Data<br/>entita + úložiště"]
+    API["UAI.ZeroVP.API<br/>REST + MCP"]
+    Tests["UAI.ZeroVP.UnitTests"]
+    Data --> DTO
+    API --> Data
+    API --> DTO
+    Tests --> API
+    Tests --> Data
+```
+
+Šipka znamená „odkazuje na“. Reference vedou jedním směrem: **DTO ← Data ← API ← UnitTests** (testy odkazují i přímo na Data).
 
 | Projekt | Typ | Obsah | Závislosti |
 |---|---|---|---|
-| `UAI.ZeroVP.DTO` | Class library | Kontrakt API – `TodoItemDto`, `CreateTodoItemRequest`, `RepeatTodoItemRequest`, `UpdateTodoItemRequest`, `InstanceInfoDto`, výčet `TodoPriority` | žádné |
+| `UAI.ZeroVP.DTO` | Class library | Kontrakt API – `TodoItemDto`, `CreateTodoItemRequest`, `RepeatTodoItemRequest`, `UpdateTodoItemRequest`, `InstanceInfoDto`, výčet `TodoPriority`; validace přes DataAnnotations | žádné |
 | `UAI.ZeroVP.Data` | Class library | Entita `TodoItem`, rozhraní `ITodoRepository`, implementace `InMemoryTodoRepository`, perzistence `TodoStorageHostedService`, registrace do DI | `DTO` |
-| `UAI.ZeroVP.API` | ASP.NET Core Web API | Kontrolery, mapování entita ↔ DTO, konfigurace pipeline | `DTO`, `Data` |
+| `UAI.ZeroVP.API` | ASP.NET Core Web API | `TodosController`, `InfoController`, `TodoMapper` (entita ↔ DTO), `ResponseTimeMiddleware`, MCP nástroje `TodoMcpTools`, konfigurace pipeline | `DTO`, `Data` |
 
-Závislosti tvoří jednosměrný řetěz **DTO → Data → API**. Kontroler zná jen rozhraní
-`ITodoRepository`, takže výměna paměťového úložiště za databázi se ho nedotkne.
+Kontrolery i MCP nástroje znají jen rozhraní `ITodoRepository`. Výměna úložiště
+(např. za databázi) se jich proto nedotkne. Chybové odpovědi mají jednotný tvar
+`ProblemDetails` / `ValidationProblemDetails` (RFC 9457).
 
 ## Úložiště dat a perzistence
 
-Úložiště `InMemoryTodoRepository` kombinuje rychlý přístup v operační paměti (`ConcurrentDictionary`)
-s volitelným **trvalým ukládáním do JSON souboru**, aby úkoly přežily restart aplikace nebo kontejneru.
+Úložiště `InMemoryTodoRepository` drží úkoly v operační paměti (`ConcurrentDictionary`) a navíc je
+umí **trvale ukládat do JSON souboru**, takže úkoly přežijí restart aplikace i kontejneru.
 
-* **Konfigurace cesty k souboru:**
-  V `appsettings.json` je výchozí cesta nastavena na:
+* **Cesta k souboru** (`appsettings.json`):
   ```jsonc
   "Todo": {
     "SeedSampleData": true,
     "StorageFilePath": "data/todos.json"
   }
   ```
-  V produkci nebo v kontejneru lze cestu přepsat proměnnou prostředí:
-  `Todo__StorageFilePath=/app/data/todos.json`.
-  Pokud je `StorageFilePath` nastaveno na `null` (např. při jednotkových testech), repozitář funguje čistě v paměti procesu.
-
-* **Životní cyklus a graceful shutdown:**
-  Služba `TodoStorageHostedService` je napojena na životní cyklus aplikace (`IHostedLifecycleService`).
-  Při korektním vypnutí serveru (fáze `StoppedAsync`, kdy webový server již nepřijímá nové požadavky) atomicky uloží všechny úkoly do souboru. Zápis probíhá přes unikátní dočasný soubor (`.tmp`), který je následně přejmenován – tím je zaručeno, že soubor nebude nikdy poškozen nedokončeným zápisem.
-
-* **Inicializace při startu:**
-  Při startu se repozitář pokusí načíst existující úkoly ze zadaného souboru.
-  * Pokud soubor existuje a je platný, načtou se z něj uložené úkoly (ukázková data se nepřidávají).
-  * Pokud soubor neexistuje, začíná se načisto a vloží se ukázková data (pokud je `SeedSampleData: true`).
-  * Pokud je soubor poškozený (neplatný JSON), aplikace nespadne, zapíše chybu do logu a bezpečně odstartuje s výchozími daty.
+  V kontejneru se cesta přepisuje proměnnou prostředí `Todo__StorageFilePath=/app/data/todos.json`.
+  Když je `StorageFilePath` nastavené na `null` (např. v testech), repozitář pracuje jen v paměti.
+* **Uložení při vypnutí:** `TodoStorageHostedService` (`IHostedLifecycleService`) uloží úkoly při korektním
+  vypnutí (fáze `StoppedAsync`). Nejdřív zapíše dočasný soubor (`.tmp`) a ten pak přejmenuje, takže
+  soubor nikdy nezůstane rozepsaný. Na Windows se přejmenování při zamčeném souboru zkusí znovu.
+* **Načtení při startu:**
+  * Platný soubor → načtou se z něj uložené úkoly. Ukázková data se nepřidávají.
+  * Soubor chybí → začíná se načisto a vloží se 18 ukázkových úkolů (pokud `SeedSampleData: true`).
+  * Poškozený soubor (neplatný JSON) → aplikace nespadne. Chybu zapíše do logu a nastartuje s výchozími daty.
 
 ## Spuštění
 
@@ -71,184 +108,131 @@ dotnet run --project src/UAI.ZeroVP.API
 API naslouchá na `http://localhost:5258`. Kořen `/` přesměruje na Swagger UI
 (nebo na seznam úkolů, pokud je Swagger vypnutý).
 
-### Běh více instancí na localhostu (souběžný běh)
+### Více instancí souběžně na localhostu
 
-Pro lokální testování souběžného běhu bez portových kolizí jsou v `launchSettings.json`
-připraveny samostatné profily:
+Pro souběžný běh bez kolize portů jsou v `launchSettings.json` připravené dva profily.
+Každý příkaz spusťte ve vlastním terminálu:
 
 ```bash
-# 1. instance (port 5258, InstanceId = instance-1)
+# 1. instance – http://localhost:5258, InstanceId = instance-1
 dotnet run --project src/UAI.ZeroVP.API --launch-profile instance-1
 
-# 2. instance (port 5259, InstanceId = instance-2)
+# 2. instance – http://localhost:5259, InstanceId = instance-2
 dotnet run --project src/UAI.ZeroVP.API --launch-profile instance-2
 ```
 
-Obě instance běží současně na jednom stroji, ukládají data do sdíleného souboru `data/todos.json`
-a v odpovědi na `GET /api/info` se jednoznačně odliší hodnotami `instanceId` a `processId`.
+Obě instance používají stejný soubor `data/todos.json`. V odpovědi na `GET /api/info` se
+liší hodnotami `instanceId` a `processId`.
 
-## Kontejnerizace a Docker Compose
+### Docker a Docker Compose
 
-V repozitáři je k dispozici vícefázový `Dockerfile` a `compose.yaml` pro spuštění multi-instance prostředí v kontejnerech:
+* **`Dockerfile`** (vícefázový):
+  * build v `mcr.microsoft.com/dotnet/sdk:10.0`; `dotnet restore` nad projektovými soubory proběhne před kopírováním zdrojáků, takže se vrstva s balíčky cachuje,
+  * běh v odlehčeném `mcr.microsoft.com/dotnet/aspnet:10.0` pod neprivilegovaným uživatelem `USER $APP_UID`,
+  * `HEALTHCHECK` volá `curl http://localhost:8080/health`.
+* **`compose.yaml`** spustí dvě repliky API:
 
-* **`Dockerfile`:**
-  * Sestavení probíhá v image `mcr.microsoft.com/dotnet/sdk:10.0` s vrstveným cachováním balíčků (`dotnet restore` nad projektovými soubory před kopírováním zdrojových kódů).
-  * Běhové prostředí využívá odlehčený `mcr.microsoft.com/dotnet/aspnet:10.0`.
-  * Kontejner neběží pod rootem, ale pod bezpečným neprivilegovaným uživatelem `USER $APP_UID`.
-  * Obsahuje automatickou kontrolu zdraví `HEALTHCHECK` volající `curl http://localhost:8080/health`.
-
-* **Spuštění přes Docker Compose:**
   ```bash
   docker compose up --build
   ```
-  Tento příkaz spustí dvě repliky API:
-  * `api-1`: vystavené na portu hostitele `5258` (`http://localhost:5258/swagger`)
-  * `api-2`: vystavené na portu hostitele `5259` (`http://localhost:5259/swagger`)
-  * Obě instance sdílejí pojmenovaný Docker svazek (volume) `todo-data:/app/data`, kde je uložen společný perzistentní soubor `todos.json`.
+
+  | Služba | Adresa na hostiteli | `InstanceId` |
+  |---|---|---|
+  | `api-1` | `http://localhost:5258` (`/swagger`, `/mcp`) | `api-1` |
+  | `api-2` | `http://localhost:5259` (`/swagger`, `/mcp`) | `api-2` |
+
+  Obě repliky sdílejí pojmenovaný svazek `todo-data:/app/data` se souborem `todos.json`.
+  Běží v prostředí `Production`, Swagger je zapnutý přes `Swagger__Enabled=true`.
+
+Sestavení samotného image: `docker build -t zerovp .` (vždy z kořene repozitáře).
 
 ## Endpointy
 
 | Metoda | Cesta | Popis |
 |---|---|---|
-| `GET` | `/api/todos` | Seznam úkolů; volitelný filtr `?isCompleted=true\|false` a filtr uživatele `?userId=...` |
-| `GET` | `/api/todos/{id}` | Detail úkolu |
-| `POST` | `/api/todos` | Založení úkolu (volitelně s `userId`) → `201 Created` + hlavička `Location` |
-| `POST` | `/api/todos/repeat` | Založení týdenní řady úkolů → `201 Created` + hlavička `Location` na `/api/todos` |
-| `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu (včetně `userId`) |
+| `GET` | `/api/todos` | Seznam úkolů; volitelné filtry `?isCompleted=true\|false` a `?userId=...` |
+| `GET` | `/api/todos/{id}` | Detail úkolu (`404` + `ProblemDetails`, pokud neexistuje) |
+| `POST` | `/api/todos` | Založení úkolu → `201 Created` + hlavička `Location` (`400` + `ValidationProblemDetails`) |
+| `POST` | `/api/todos/repeat` | Založení týdenní řady úkolů → `201 Created` |
+| `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu |
 | `POST` | `/api/todos/{id}/complete` | Označení úkolu za dokončený |
 | `DELETE` | `/api/todos/{id}` | Smazání úkolu → `204 No Content` |
 | `GET` | `/api/info` | Informace o instanci (`instanceId`, `machineName`, `processId`, prostředí, uptime, počet úkolů) |
-| `GET` | `/health` | Kontrola zdraví – použije ji `HEALTHCHECK` v Dockerfile |
-| `GET` | `/swagger` | Interaktivní dokumentace Swagger UI |
-| `GET` | `/openapi/v1.json` | Popis API ve formátu OpenAPI |
-| `POST, GET` | `/mcp` | Read-only MCP (Model Context Protocol) endpoint pro AI asistenty |
+| `GET` | `/health` | Kontrola zdraví (text `Healthy`) – volá ji `HEALTHCHECK` v Dockerfile; ve specifikaci OpenAPI není |
+| `GET` | `/swagger` | Swagger UI |
+| `GET` | `/openapi/v1.json` | Specifikace OpenAPI |
+| `POST` | `/mcp` | Read-only MCP server pro AI asistenty – viz [`docs/mcp.md`](docs/mcp.md) |
 
-Chybové odpovědi mají jednotný tvar `ProblemDetails` (RFC 9457).
-Připravené požadavky k odzkoušení jsou v souboru `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`.
+Připravené požadavky k odzkoušení jsou v souboru [`src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`](src/UAI.ZeroVP.API/UAI.ZeroVP.API.http).
 
 ### Identifikace uživatele a filtr „Moje úkoly“ (`?userId=...`)
 
-Úkoly lze označit volitelným identifikátorem uživatele (`userId` – např. uživatelské jméno nebo e-mail):
-* **DTO a validace:** Pole `userId` je dostupné v `TodoItemDto`, `CreateTodoItemRequest`, `RepeatTodoItemRequest` a `UpdateTodoItemRequest` s omezením na maximálně 200 znaků (`[StringLength(200)]`).
-* **Normalizace:** Bílé znaky na začátku a na konci jsou automaticky ořezány (`Trim()`). Prázdné řetězce nebo řetězce tvořené pouze mezerami se ukládají jako `null` („bez uživatele“).
-* **Filtrování:** Dotaz `GET /api/todos?userId=jan.novak` vrátí pouze úkoly patřící zadanému uživateli. Filtr lze libovolně kombinovat s `?isCompleted=false`. Pokud `userId` není zadán nebo je prázdný, vrátí se úkoly všech uživatelů.
+Úkol může mít volitelný identifikátor uživatele `userId` (např. uživatelské jméno nebo e-mail):
+* **DTO a validace:** pole `userId` je v `TodoItemDto`, `CreateTodoItemRequest`, `RepeatTodoItemRequest` a `UpdateTodoItemRequest`, maximálně 200 znaků (`[StringLength(200)]`).
+* **Normalizace:** okrajové mezery se ořežou (`Trim()`). Prázdný řetězec nebo samé mezery se uloží jako `null` („bez uživatele“).
+* **Filtrování:** `GET /api/todos?userId=jan.novak` vrátí jen úkoly daného uživatele. Filtr jde kombinovat s `?isCompleted=false`. Bez `userId` (nebo s prázdným) se vrátí úkoly všech uživatelů.
 
 ### Týdenní opakování úkolů (`POST /api/todos/repeat`)
 
-Endpoint slouží k hromadnému vytvoření počátečního úkolu a zadaného počtu dalších týdenních opakování v jedné atomické operaci.
+Jednou atomickou operací založí první úkol a zadaný počet dalších týdenních opakování.
 
-**Struktura těla požadavku (`RepeatTodoItemRequest`):**
-- `title` (string, povinný, 1–200 znaků): Název úkolu.
-- `description` (string, volitelný, max 1000 znaků): Popis úkolu.
-- `priority` (string/enum, výchozí `Normal`): Priorita úkolu (`Low`, `Normal`, `High`).
-- `firstDueAtUtc` (DateTimeOffset, povinný): Datum a čas prvního výskytu v UTC.
-- `repeatCount` (int, povinný, rozsah 1–52): Počet dalších týdenních opakování po prvním termínu.
-- `userId` (string, volitelný, max 200 znaků): Identifikátor uživatele; přiřadí se všem vytvořeným výskytům.
+**Tělo požadavku (`RepeatTodoItemRequest`):**
+- `title` (string, povinný, 1–200 znaků): název úkolu.
+- `description` (string, volitelný, max 1000 znaků): popis úkolu.
+- `priority` (`Low` | `Normal` | `High`, výchozí `Normal`): priorita úkolu.
+- `firstDueAtUtc` (DateTimeOffset, povinný): datum a čas prvního výskytu v UTC.
+- `repeatCount` (int, povinný, 1–52): počet dalších týdenních opakování po prvním termínu.
+- `userId` (string, volitelný, max 200 znaků): přiřadí se všem vytvořeným výskytům.
 
-**Příklad kalkulace termínů:**  
-Zadání například `repeatCount: 3` vytvoří celkem **4 samostatné úkoly**:
-1. První výskyt s termínem `firstDueAtUtc`.
-2. Druhý výskyt s termínem `firstDueAtUtc + 7 dní`.
-3. Třetí výskyt s termínem `firstDueAtUtc + 14 dní`.
-4. Čtvrtý výskyt s termínem `firstDueAtUtc + 21 dní`.
+Například `repeatCount: 3` vytvoří **4 samostatné úkoly** s termíny `firstDueAtUtc`, +7, +14 a +21 dní.
+Odpověď `201 Created` obsahuje seznam vytvořených `TodoItemDto`, každý s vlastním `id` a `dueAtUtc`.
+Při neplatném vstupu vrátí API `400 Bad Request` a nevytvoří žádný úkol.
+Úkoly zakládané přes `POST /api/todos` zůstávají zpětně kompatibilní (`dueAtUtc: null`).
 
-Při úspěchu vrátí odpověď `201 Created` se seznamem vytvořených úkolů `TodoItemDto`, kde každý obsahuje vlastní identifikátor `id` a termín `dueAtUtc`. Běžně zakládané úkoly přes `POST /api/todos` zůstávají zpětně kompatibilní a mají `dueAtUtc: null`. Při neplatném vstupu (neplatná pole, chybějící termín, `repeatCount` mimo rozsah 1–52) vrátí API standardní `400 Bad Request` a nevytvoří žádný úkol.
+> **Rozsah:** jednotlivé výskyty jsou na sobě nezávislé běžné úkoly, nejde o trvalé pravidlo opakování.
+> Dokončení nebo smazání jednoho výskytu ostatní neovlivní.
 
-> **Poznámka k rozsahu (Scope note):** Vytvořené výskyty jsou samostatné, navzájem nezávislé běžné úkoly (nejde o trvalé pravidlo opakování). Dokončení nebo smazání jednoho výskytu neovlivňuje ostatní úkoly v sérii. Úkoly jsou perzistovány dle nastavení `Todo:StorageFilePath`.
+### Rychlý test
 
-### MCP Server (`/mcp`) – Model Context Protocol
+```bash
+# Všechny úkoly
+curl http://localhost:5258/api/todos
 
-Aplikace vystavuje read-only server podle otevřeného standardu **Model Context Protocol (MCP)** na adrese `http://localhost:5258/mcp` (využívá oficiální .NET balíček `ModelContextProtocol.AspNetCore` s HTTP/SSE transportem). Server umožňuje AI asistentům (jako je GitHub Copilot, Gemini nebo Claude) přímo nahlížet do úkolů a provádět dotazy přirozeným jazykem.
+# Otevřené úkoly konkrétního uživatele
+curl "http://localhost:5258/api/todos?userId=jan.novak&isCompleted=false"
 
-> [!WARNING]
-> **Bezpečnostní upozornění (Security Notice):**  
-> Endpoint `/mcp` je určen **výhradně pro lokální vývoj a výukové účely**. Server je implementován pouze pro čtení (**read-only**), **neobsahuje žádnou autentizaci ani autorizaci** a přistupuje k lokálním/testovacím datům úložiště. **Není bezpečné tento endpoint vystavovat veřejně do sítě nebo na internet.**
+# Založení úkolu
+curl -X POST http://localhost:5258/api/todos \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Napsat Dockerfile","priority":"High","userId":"jan.novak"}'
 
-#### Dostupné MCP nástroje (Tools)
+# Týdenní řada (první výskyt + 3 opakování = 4 úkoly)
+curl -X POST http://localhost:5258/api/todos/repeat \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Týdenní status","priority":"High","firstDueAtUtc":"2026-10-26T09:00:00Z","repeatCount":3,"userId":"jan.novak"}'
 
-Server vystavuje dva nástroje přistupující přímo k existujícímu rozhraní `ITodoRepository`:
+# Informace o instanci
+curl http://localhost:5258/api/info
+```
 
-1. **`list_todos`**
-   * **Popis:** Vrací seznam úkolů seřazených dle priority a data vytvoření (odpovídá DTO modelům `TodoItemDto`).
-   * **Volitelné parametry:**
-     * `isCompleted` (boolean, volitelný): `true` = pouze dokončené úkoly, `false` = pouze otevřené úkoly; vynecháno = všechny úkoly bez ohledu na stav.
-     * `userId` (string, volitelný): vrátí pouze úkoly zadaného uživatele (např. `"alice"`); vynecháno = úkoly všech uživatelů.
-2. **`get_todo`**
-   * **Popis:** Vrátí detail jednoho konkrétního úkolu podle jeho jednoznačného identifikátoru.
-   * **Parametry:**
-     * `id` (GUID, povinný): Jednoznačný identifikátor úkolu.
-   * **Chování při nenalezení:** Pokud úkol s daným ID neexistuje, server vrátí protokolovou chybu (`McpException`: *Task with ID '...' was not found*), kterou AI klient obdrží s příznakem `isError = true`.
+## Swagger / OpenAPI
 
-#### Ověření člověkem: MCP Inspector
+Specifikaci OpenAPI 3.1 generuje vestavěná knihovna .NET 10 (`Microsoft.AspNetCore.OpenApi`)
+a vystavuje ji na `/openapi/v1.json`. Balíček `Swashbuckle.AspNetCore.SwaggerUI` k ní přidává jen
+interaktivní rozhraní na `/swagger`; druhý generátor dokumentu se nepoužívá.
 
-MCP Inspector je oficiální vývojářský nástroj pro interaktivní ladění a testování MCP serverů.
+* Popisy operací, parametrů a vlastností (včetně ukázkových hodnot) pocházejí z XML komentářů.
+  Všechny tři projekty proto mají zapnuté `<GenerateDocumentationFile>`.
+* Výčty jsou ve specifikaci i v odpovědích řetězce (`"Low"`, `"Normal"`, `"High"`).
+* Chybové odpovědi jsou popsané jako `ProblemDetails` (`404`) a `ValidationProblemDetails` (`400`).
+* Ověřený snapshot specifikace je uložen v [`docs/openapi.json`](docs/openapi.json). Po změně API ho přegenerujte:
 
-1. **Spusťte ToDo API:**
-   ```bash
-   dotnet run --project src/UAI.ZeroVP.API
-   ```
-   API naslouchá na `http://localhost:5258`.
-
-2. **V samostatném terminálu spusťte MCP Inspector:**
-   ```bash
-   npx @modelcontextprotocol/inspector
-   ```
-   Po spuštění otevřete v prohlížeči zobrazenou adresu (obvykle `http://localhost:5173`).
-
-3. **Připojení k serveru:**
-   * **Transport Type:** Vyberte `SSE` (případně `Streamable HTTP`).
-   * **URL:** Zadejte `http://localhost:5258/mcp`.
-   * Klikněte na tlačítko **Connect**.
-
-4. **Vyzkoušení nástrojů:**
-   * V záložce **Tools** klikněte na **List Tools** – zobrazí se nástroje `list_todos` a `get_todo` včetně schématu parametrů.
-   * Zvolte `list_todos`, zadejte např. `userId: "alice"` a klikněte na **Run Tool** – obdržíte seznam úkolů dané uživatelky.
-   * Zkopírujte libovolné `id` úkolu, přepněte na `get_todo`, zadejte zkopírované ID a ověřte vrácení detailu položky.
-
-#### Použití v AI asistentovi (GitHub Copilot / Gemini)
-
-Běžící MCP endpoint lze napojit přímo do moderních vývojových prostředí s AI:
-
-* **Konfigurace pro GitHub Copilot ve VS Code:**
-  Vytvořte nebo doplňte soubor `.vscode/mcp.json` v pracovním prostoru:
-  ```json
-  {
-    "servers": {
-      "todo-api": {
-        "type": "sse",
-        "url": "http://localhost:5258/mcp"
-      }
-    }
-  }
+  ```bash
+  dotnet run --project src/UAI.ZeroVP.API                                   # terminál 1
+  curl -s http://localhost:5258/openapi/v1.json -o docs/openapi.json        # terminál 2, až API naběhne
   ```
 
-* **Ukázky dotazů přirozeným jazykem v chatu:**
-  * *„Jaké rozdělané úkoly má uživatel alice a jakou mají prioritu?“*  
-    *(AI asistent vyvolá nástroj `list_todos` s parametry `{"userId": "alice", "isCompleted": false}`).*
-  * *„Najdi mi všechny úkoly s vysokou prioritou a ukaž mi jejich termíny.“*
-  * *„Zobraz detail úkolu s ID 7f5556a2-3064-4eb5-9a0d-b52def369d2d.“*  
-    *(AI asistent vyvolá nástroj `get_todo` s parametrem `{"id": "..."}`).*
-
-#### Architektonická poznámka ke škálování (Scalability & Design Notes)
-
-Nástroj `list_todos` vrací všechny odpovídající záznamy naráz bez stránkování (**unbounded listing**).
-
-* **Důvod návrhu:** Pro účely výuky a in-memory ukázkového projektu s desítkami položek je tento přístup záměrný a plně dostačující – zjednodušuje klientský kód a umožňuje AI asistentovi získat celkový přehled v jednom dotazu.
-* **Škálování a doporučení pro produkci:** V reálném produkčním nasazení s tisíci úkoly by neomezená odpověď mohla vyčerpat kontextové okno (context window) AI asistenta a způsobit latenci či vysokou spotřebu tokenů. Pro takový scénář je doporučeno zavést kurzorové stránkování (cursor-based pagination) nebo volitelné parametry `limit` a `cursor`/`offset`, které umožní postupné procházení datasetu po dávkách.
-
-
-## Swagger
-
-Dokument OpenAPI generuje vestavěná knihovna .NET 10 (`Microsoft.AspNetCore.OpenApi`)
-a vystavuje ho na `/openapi/v1.json`. Balíček `Swashbuckle.AspNetCore.SwaggerUI`
-nad ním přidává jen interaktivní uživatelské rozhraní na `/swagger` – druhý generátor
-dokumentu se tedy nepoužívá.
-
-Popisy operací a vlastností ve Swaggeru pocházejí z XML komentářů v kódu;
-proto mají všechny tři projekty zapnuté `<GenerateDocumentationFile>`.
-
-Swagger je zapnutý v prostředí Development a vypnutý v Production.
-Přepnout ho lze nastavením nebo proměnnou prostředí:
+Swagger je zapnutý v prostředí Development a vypnutý v Production. Přepíná se nastavením nebo proměnnou prostředí:
 
 ```jsonc
 // appsettings.json
@@ -256,117 +240,106 @@ Přepnout ho lze nastavením nebo proměnnou prostředí:
 ```
 
 ```bash
-# například při spuštění kontejneru
 ASPNETCORE_ENVIRONMENT=Production Swagger__Enabled=true dotnet UAI.ZeroVP.API.dll
 ```
 
-### Rychlý test
+## MCP server (`/mcp`)
+
+Aplikace vystavuje read-only server podle standardu **Model Context Protocol** na `http://localhost:5258/mcp`
+(balíček `ModelContextProtocol.AspNetCore`, transport Streamable HTTP). Nabízí dva nástroje,
+`list_todos` (filtry `isCompleted`, `userId`) a `get_todo` (`id`). Nemá žádné zápisové operace, resources ani prompts.
+
+> [!WARNING]
+> Endpoint `/mcp` je **bez autentizace** a je určený jen pro lokální vývoj a výuku. Nevystavujte ho do veřejné sítě.
+
+Podrobnosti najdete v **[`docs/mcp.md`](docs/mcp.md)**: schémata nástrojů, chybové stavy, MCP Inspector,
+nastavení VS Code/GitHub Copilot a Antigravity a poznámka ke škálování.
+
+## Testy
+
+### Unit a integrační testy
+
+Projekt `tests/UAI.ZeroVP.UnitTests` (xUnit, Moq) obsahuje **174 testů**: repozitář, JSON perzistenci,
+mapování, kontrolery, middleware, MCP nástroje a integrační testy endpointu `/mcp`.
 
 ```bash
-# Seznam úkolů (všech)
-curl http://localhost:5258/api/todos
-
-# Seznam úkolů konkrétního uživatele
-curl "http://localhost:5258/api/todos?userId=jan.novak&isCompleted=false"
-
-# Založení jednoho úkolu s uživatelem
-curl -X POST http://localhost:5258/api/todos \
-    -H "Content-Type: application/json" \
-    -d '{"title":"Napsat Dockerfile","priority":"High","userId":"jan.novak"}'
-
-# Založení týdenní řady úkolů (první výskyt + 3 opakování = 4 úkoly)
-curl -X POST http://localhost:5258/api/todos/repeat \
-  -H "Content-Type: application/json" \
-  -d '{
-    "title": "Týdenní status",
-    "description": "Pravidelný report pokroku",
-    "priority": "High",
-    "firstDueAtUtc": "2026-10-26T09:00:00Z",
-    "repeatCount": 3,
-    "userId": "jan.novak"
-  }'
-
-# Informace o instanci
-curl http://localhost:5258/api/info
+dotnet test UAI.ZeroVP.sln -c Release
 ```
+
+### Ověřovací skript `verify-and-test.ps1`
+
+Pomocný skript workflow `/issue-to-pr` běží ve Windows PowerShellu 5.1 (`powershell`, součást Windows)
+i v PowerShellu 7+ (`pwsh`, Windows/macOS/Linux). Dělá tři věci:
+1. kontroluje (a opravuje) UTF-8 s BOM u změněných `.cs` souborů,
+2. spouští `git diff --check`,
+3. spouští testy v Release a vypíše chyby kompilátoru i neúspěšné testy ve strukturované podobě.
+
+```powershell
+# Windows PowerShell 5.1
+powershell -NoProfile -ExecutionPolicy Bypass -File skills/issue-to-pr/scripts/verify-and-test.ps1
+
+# PowerShell 7+ (Windows, macOS, Linux)
+pwsh skills/issue-to-pr/scripts/verify-and-test.ps1                 # vše
+pwsh skills/issue-to-pr/scripts/verify-and-test.ps1 -CheckOnly      # BOM jen kontroluje, neopravuje
+pwsh skills/issue-to-pr/scripts/verify-and-test.ps1 -Filter "FullyQualifiedName~Mcp"
+```
+
+Další přepínače: `-BaseRef <větev>` (výchozí `main`), `-NoBuild`, `-SkipDiffCheck`, `-SkipTests`.
+
+### Zátěžové testy (k6)
+
+Skript [`tests/load-tests/api-load-test.js`](tests/load-tests/api-load-test.js) zatěžuje `GET /api/todos` a `GET /api/info`
+až 50 souběžnými uživateli. Podmínkou je, aby 95 % požadavků odpovědělo do 500 ms.
+
+```bash
+dotnet run -c Release --project src/UAI.ZeroVP.API --launch-profile http   # terminál 1
+k6 run tests/load-tests/api-load-test.js                                     # terminál 2
+```
+
+Podrobnosti a výsledky: [`tests/load-tests/README.md`](tests/load-tests/README.md).
 
 ## Continuous Integration & DevSecOps
 
-Workflow `CI` (`.github/workflows/ci.yml`) běží v GitHub Actions automaticky:
+Workflow `CI` (`.github/workflows/ci.yml`) běží v GitHub Actions při každém pushi do `main`, `feature/**`
+a `fix/**` a u každého pull requestu do `main`. Na `ubuntu-latest` s .NET `10.0.x` provede:
 
-- při každém pushi do `main`, `feature/**` a `fix/**`,
-- u každého pull requestu do `main`.
+1. `dotnet restore` s cachováním NuGet balíčků,
+2. **bezpečnostní kontrolu** zranitelných balíčků (`dotnet list ... package --vulnerable --include-transitive`); nalezená zranitelnost shodí běh,
+3. `dotnet build` v Release,
+4. `dotnet test` v Release – všech 174 testů.
 
-Na `ubuntu-latest` s .NET `10.0.x` provádí následující kroky:
-1. `dotnet restore` s cachováním NuGet balíčků.
-2. **DevSecOps Security Gate:** Automatizovaná bezpečnostní kontrola zranitelností v balíčcích projektu (`dotnet list ... package --vulnerable --include-transitive`). Pokud je detekována jakákoliv zranitelnost, pipeline okamžitě selže.
-3. `dotnet build` v konfiguraci Release (`--no-restore`).
-4. `dotnet test` v konfiguraci Release (`--no-build`) – spouští všech 172 testů v projektu `tests/UAI.ZeroVP.UnitTests`.
+Novější push do stejné větve zruší starší, ještě běžící běh.
 
-Chyba kompilace, bezpečnostní zranitelnost nebo neprošlý test shodí celý běh. Novější push do stejné větve
-zruší starší, ještě běžící běh.
-
-### Lokální reprodukce kontrol (včetně bezpečnostního auditu)
-
-Stejnou kontrolu lze spustit lokálně z kořene repozitáře:
+Lokální reprodukce z kořene repozitáře:
 
 ```bash
-# 1. Obnova balíčků
 dotnet restore UAI.ZeroVP.sln
-
-# 2. Bezpečnostní kontrola zranitelných balíčků (DevSecOps scan)
 dotnet list UAI.ZeroVP.sln package --vulnerable --include-transitive
-
-# 3. Sestavení solution
 dotnet build UAI.ZeroVP.sln --no-restore -c Release
-
-# 4. Spuštění unit testů
 dotnet test UAI.ZeroVP.sln --no-build -c Release
 ```
 
-**Pull request smí být sloučen jen tehdy, když je `CI` zelený.**
-Když běh selže:
+**Pull request smí být sloučen jen se zeleným `CI`.** Když běh selže, otevřete v PR u kontroly `CI`
+odkaz *Details* a v jobu `build-and-test` rozbalte krok s ❌. `Security scan` znamená zranitelnost
+v závislostech, `Build` chybu kompilace a `Test` neprošlý test. Chybu opravte, ověřte lokálně a pushněte do stejné větve.
 
-1. V PR klikněte u kontroly `CI` na *Details*, případně otevřete záložku **Actions**
-   a vyberte červený běh.
-2. V jobu `build-and-test` rozbalte krok označený ❌ – `Security scan` značí nalezené zranitelnosti v závislostech, `Build` chybu kompilace a `Test` neprošlý jednotkový test.
-3. Chybu opravte lokálně, ověřte příkazy výše a pushněte do stejné větve –
-   CI se spustí znovu.
+## Workflow `/issue-to-pr` a AI agenti
 
-Odznak nahoře ukazuje stav posledního běhu na `main`.
+Skill [`skills/issue-to-pr/`](skills/issue-to-pr/SKILL.md) z GitHub issue vytvoří pull request.
+Specializovaní subagenti po vrstvách naplánují, implementují a otestují změnu a pak otevřou PR.
+Spouští se z Antigravity (registrace v `.agents/skills.json`) nebo z GitHub Copilota ve VS Code
+(`.github/prompts/`). Pravidla pro všechny agenty jsou v [`SOUL.md`](SOUL.md).
+Výsledky měření a vyhodnocení jsou v [`docs/benchmark-report.md`](docs/benchmark-report.md)
+a [`docs/issue-to-pr.md`](docs/issue-to-pr.md).
+
+## Workflow týmu
+
+Každá změna jde přes vlastní větev → commit → pull request do `main` → code review → merge → smazání větve.
+Do `main` se přímo nepushuje. Přehled práce a review je ve [`WORKLOG.md`](WORKLOG.md).
 
 ## Poznámka ke kódování
 
-Zdrojové soubory jsou uloženy jako **UTF-8 s BOM**. Bez BOM dekóduje kompilátor C#
-na Windows zdrojový kód systémovou ANSI kódovou stránkou a diakritika v řetězcích
-se rozbije. Pravidlo hlídá `.editorconfig` (`charset = utf-8-bom`). Soubory Dockeru
+Zdrojové soubory jsou uložené jako **UTF-8 s BOM**. Bez BOM dekóduje kompilátor C# na Windows
+zdrojový kód systémovou ANSI kódovou stránkou a diakritika v řetězcích se rozbije. Pravidlo
+hlídá `.editorconfig` (`charset = utf-8-bom`) a skript `verify-and-test.ps1`. Soubory Dockeru
 a konfigurace používají čisté UTF-8 s řádkovými konci LF.
-
-## Výukové materiály k Dockeru
-
-Nad touto aplikací jsou postavené tři nezávislé case studies, každá o pěti příkladech.
-Každý příklad má zadání pro studenta a komentované řešení. Náročnost stoupá
-od case study A k case study C.
-
-| Case study | Úroveň | Téma |
-|---|---|---|
-| [A – vrstvení Dockerfile](case-study-a-dockerfile/) | začátečníci | jeden Dockerfile, který se postupně zlepšuje: od 1,34 GB k zpevněnému image za 352 MB |
-| [B – nástroje a workflow](case-study-b-tooling/) | mírně pokročilí | životní cyklus, diagnostika rozbitých kontejnerů, vrstvy, registry |
-| [C – konfigurace aplikace](case-study-c-configuration/) | pokročilí | jeden image, mnoho prostředí: proměnné, soubory, priorita zdrojů, tajemství |
-
-Materiály case studies jsou psané **anglicky**; samotná aplikace a tento soubor zůstávají v češtině.
-
-Každá case study končí příkladem s Docker Compose. Všechny tři jsou samostatné –
-lze je probírat v libovolném pořadí nebo jen některý.
-
-### Společné pro všechny case studies
-
-Sestavuje se vždy **z kořene projektu**, Dockerfile se uvádí přepínačem `-f`:
-
-```bash
-docker build -f case-study-a-dockerfile/02-multi-stage-build/Dockerfile -t zerovp:a02 .
-```
-
-Ignorovací soubory jsou uložené vedle jednotlivých Dockerfile jako
-`<jméno Dockerfile>.dockerignore`, protože všechny příklady sdílejí jeden kontext.
-V běžném projektu patří `.dockerignore` do kořene repozitáře.

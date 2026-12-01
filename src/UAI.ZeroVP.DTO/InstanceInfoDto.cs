@@ -2,8 +2,9 @@
 
 /// <summary>
 /// Informace o běžící instanci API.
-/// Ve výuce Dockeru slouží k tomu, aby bylo vidět, která replika kontejneru
-/// požadavek obsloužila a že každá má vlastní (prázdnou) paměť.
+/// Při souběžném běhu více instancí ukazuje, která z nich požadavek obsloužila.
+/// Každá instance drží úkoly ve vlastní paměti procesu; sdílený JSON soubor
+/// načte při startu a uloží při korektním vypnutí.
 /// </summary>
 public sealed record InstanceInfoDto
 {

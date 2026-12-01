@@ -80,3 +80,37 @@ Content-Type: application/json
   "firstDueAtUtc": "2026-10-26T08:00:00Z",
   "repeatCount": 0
 }
+
+### --- Úpravy existujícího úkolu ---------------------------------------------
+# Do proměnné vložte "id" úkolu, např. z odpovědi na "Všechny úkoly" výše.
+@todoId = 00000000-0000-0000-0000-000000000000
+
+### Úplná aktualizace úkolu (200 OK, nebo 404 pro neexistující id)
+PUT {{UAI.ZeroVP.API_HostAddress}}/api/todos/{{todoId}}
+Content-Type: application/json
+
+{
+  "title": "Vyzkoušet docker compose",
+  "description": "Spustit dvě instance se sdíleným svazkem.",
+  "priority": "Normal",
+  "isCompleted": false,
+  "userId": "jan.novak"
+}
+
+### Označení úkolu za dokončený
+POST {{UAI.ZeroVP.API_HostAddress}}/api/todos/{{todoId}}/complete
+Accept: application/json
+
+### Smazání úkolu (204 No Content)
+DELETE {{UAI.ZeroVP.API_HostAddress}}/api/todos/{{todoId}}
+
+### MCP – seznam nástrojů (podrobnosti v docs/mcp.md)
+POST {{UAI.ZeroVP.API_HostAddress}}/mcp
+Content-Type: application/json
+Accept: application/json, text/event-stream
+
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/list"
+}

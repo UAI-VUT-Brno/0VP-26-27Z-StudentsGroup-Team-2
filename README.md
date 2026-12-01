@@ -150,7 +150,7 @@ Sestavení samotného image: `docker build -t zerovp .` (vždy z kořene repozit
 
 | Metoda | Cesta | Popis |
 |---|---|---|
-| `GET` | `/api/todos` | Seznam úkolů; volitelné filtry `?isCompleted=true\|false` a `?userId=...` |
+| `GET` | `/api/todos` | Seznam úkolů; volitelné filtry `?isCompleted=true\|false`, `?userId=...` a `?maxEstimatedMinutes=...` |
 | `GET` | `/api/todos/{id}` | Detail úkolu (`404` + `ProblemDetails`, pokud neexistuje) |
 | `POST` | `/api/todos` | Založení úkolu → `201 Created` + hlavička `Location` (`400` + `ValidationProblemDetails`) |
 | `POST` | `/api/todos/repeat` | Založení týdenní řady úkolů → `201 Created` |
@@ -172,6 +172,12 @@ Připravené požadavky k odzkoušení jsou v souboru [`src/UAI.ZeroVP.API/UAI.Z
 * **Normalizace:** okrajové mezery se ořežou (`Trim()`). Prázdný řetězec nebo samé mezery se uloží jako `null` („bez uživatele“).
 * **Filtrování:** `GET /api/todos?userId=jan.novak` vrátí jen úkoly daného uživatele. Filtr jde kombinovat s `?isCompleted=false`. Bez `userId` (nebo s prázdným) se vrátí úkoly všech uživatelů.
 
+### Odhadovaná doba trvání (`estimatedMinutes` a `?maxEstimatedMinutes=...`)
+
+Úkol může mít volitelnou odhadovanou dobu trvání `estimatedMinutes` v minutách:
+* **DTO a validace:** pole `estimatedMinutes` (`int?`) je v `TodoItemDto`, `CreateTodoItemRequest`, `RepeatTodoItemRequest` a `UpdateTodoItemRequest` s rozsahem `1–1440` minut (`[Range(1, 1440)]`).
+* **Filtrování:** `GET /api/todos?maxEstimatedMinutes=60` vrátí jen úkoly s nastavenou dobou `estimatedMinutes <= maxEstimatedMinutes` (úkoly bez `estimatedMinutes` se při zapnutém filtru nevrací). Filtr lze kombinovat s `?isCompleted=...` a `?userId=...`.
+
 ### Týdenní opakování úkolů (`POST /api/todos/repeat`)
 
 Jednou atomickou operací založí první úkol a zadaný počet dalších týdenních opakování.
@@ -183,6 +189,7 @@ Jednou atomickou operací založí první úkol a zadaný počet dalších týde
 - `firstDueAtUtc` (DateTimeOffset, povinný): datum a čas prvního výskytu v UTC.
 - `repeatCount` (int, povinný, 1–52): počet dalších týdenních opakování po prvním termínu.
 - `userId` (string, volitelný, max 200 znaků): přiřadí se všem vytvořeným výskytům.
+- `estimatedMinutes` (int, volitelný, 1–1440): odhadovaná doba trvání v minutách; přiřadí se všem vytvořeným výskytům.
 
 Například `repeatCount: 3` vytvoří **4 samostatné úkoly** s termíny `firstDueAtUtc`, +7, +14 a +21 dní.
 Odpověď `201 Created` obsahuje seznam vytvořených `TodoItemDto`, každý s vlastním `id` a `dueAtUtc`.
@@ -247,7 +254,7 @@ ASPNETCORE_ENVIRONMENT=Production Swagger__Enabled=true dotnet UAI.ZeroVP.API.dl
 
 Aplikace vystavuje read-only server podle standardu **Model Context Protocol** na `http://localhost:5258/mcp`
 (balíček `ModelContextProtocol.AspNetCore`, transport Streamable HTTP). Nabízí dva nástroje,
-`list_todos` (filtry `isCompleted`, `userId`) a `get_todo` (`id`). Nemá žádné zápisové operace, resources ani prompts.
+`list_todos` (filtry `isCompleted`, `userId`, `maxEstimatedMinutes`) a `get_todo` (`id`). Nemá žádné zápisové operace, resources ani prompts.
 
 > [!WARNING]
 > Endpoint `/mcp` je **bez autentizace** a je určený jen pro lokální vývoj a výuku. Nevystavujte ho do veřejné sítě.

@@ -35,6 +35,10 @@ Accept: application/json
 GET {{UAI.ZeroVP.API_HostAddress}}/api/todos?userId=jan.novak&isCompleted=false
 Accept: application/json
 
+### Úkoly s odhadovanou dobou trvání do 60 minut (lze kombinovat s isCompleted a userId)
+GET {{UAI.ZeroVP.API_HostAddress}}/api/todos?maxEstimatedMinutes=60
+Accept: application/json
+
 ### Nový úkol
 POST {{UAI.ZeroVP.API_HostAddress}}/api/todos
 Content-Type: application/json
@@ -42,7 +46,8 @@ Content-Type: application/json
 {
   "title": "Vyzkoušet docker build",
   "description": "Postavit image z vícefázového Dockerfile.",
-  "priority": "High"
+  "priority": "High",
+  "estimatedMinutes": 45
 }
 
 ### Neplatný vstup – vrátí 400 s ValidationProblemDetails
@@ -68,7 +73,8 @@ Content-Type: application/json
   "description": "Spustit zálohovací skript a zkontrolovat integritu.",
   "priority": "High",
   "firstDueAtUtc": "2026-10-26T08:00:00Z",
-  "repeatCount": 3
+  "repeatCount": 3,
+  "estimatedMinutes": 30
 }
 
 ### Neplatná týdenní řada úkolů (neplatný repeatCount -> 400 Bad Request)
@@ -94,7 +100,8 @@ Content-Type: application/json
   "description": "Spustit dvě instance se sdíleným svazkem.",
   "priority": "Normal",
   "isCompleted": false,
-  "userId": "jan.novak"
+  "userId": "jan.novak",
+  "estimatedMinutes": 60
 }
 
 ### Označení úkolu za dokončený

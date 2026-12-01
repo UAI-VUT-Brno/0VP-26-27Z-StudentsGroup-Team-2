@@ -44,6 +44,22 @@ public sealed class TodosController : ControllerBase
         return Ok(items.Select(item => item.ToDto()).ToList());
     }
 
+    /// <summary>Returns incomplete tasks whose due date is in the past, optionally filtered by user.</summary>
+    /// <param name="userId">Optional user identifier; returns only overdue tasks for this user when specified.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <response code="200">List of overdue tasks.</response>
+    [HttpGet("overdue")]
+    [ProducesResponseType(typeof(IReadOnlyList<TodoItemDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<TodoItemDto>>> GetOverdue(
+        [FromQuery] string? userId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var nowUtc = _timeProvider.GetUtcNow();
+        var items = await _repository.GetOverdueAsync(nowUtc, userId, cancellationToken);
+
+        return Ok(items.Select(item => item.ToDto()).ToList());
+    }
+
     /// <summary>Vrátí jeden úkol podle identifikátoru.</summary>
     /// <param name="id">Jednoznačný identifikátor úkolu.</param>
     /// <param name="cancellationToken">Token pro zrušení operace.</param>

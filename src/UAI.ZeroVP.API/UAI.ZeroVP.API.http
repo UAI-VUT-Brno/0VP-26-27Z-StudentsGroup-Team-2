@@ -35,6 +35,14 @@ Accept: application/json
 GET {{UAI.ZeroVP.API_HostAddress}}/api/todos?userId=jan.novak&isCompleted=false
 Accept: application/json
 
+### Úkoly po termínu (všechny)
+GET {{UAI.ZeroVP.API_HostAddress}}/api/todos/overdue
+Accept: application/json
+
+### Úkoly po termínu konkrétního uživatele
+GET {{UAI.ZeroVP.API_HostAddress}}/api/todos/overdue?userId=charlie
+Accept: application/json
+
 ### Nový úkol
 POST {{UAI.ZeroVP.API_HostAddress}}/api/todos
 Content-Type: application/json

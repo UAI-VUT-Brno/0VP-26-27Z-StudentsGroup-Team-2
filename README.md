@@ -151,6 +151,7 @@ Sestavení samotného image: `docker build -t zerovp .` (vždy z kořene repozit
 | Metoda | Cesta | Popis |
 |---|---|---|
 | `GET` | `/api/todos` | Seznam úkolů; volitelné filtry `?isCompleted=true\|false` a `?userId=...` |
+| `GET` | `/api/todos/overdue` | Seznam nedokončených úkolů po termínu; volitelný filtr `?userId=...` |
 | `GET` | `/api/todos/{id}` | Detail úkolu (`404` + `ProblemDetails`, pokud neexistuje) |
 | `POST` | `/api/todos` | Založení úkolu → `201 Created` + hlavička `Location` (`400` + `ValidationProblemDetails`) |
 | `POST` | `/api/todos/repeat` | Založení týdenní řady úkolů → `201 Created` |
@@ -200,6 +201,9 @@ curl http://localhost:5258/api/todos
 
 # Otevřené úkoly konkrétního uživatele
 curl "http://localhost:5258/api/todos?userId=jan.novak&isCompleted=false"
+
+# Úkoly po termínu (volitelně pro konkrétního uživatele)
+curl "http://localhost:5258/api/todos/overdue?userId=charlie"
 
 # Založení úkolu
 curl -X POST http://localhost:5258/api/todos \

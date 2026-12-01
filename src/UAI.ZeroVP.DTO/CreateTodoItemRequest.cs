@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 
 namespace UAI.ZeroVP.DTO;
 
@@ -35,4 +35,9 @@ public sealed record CreateTodoItemRequest
     /// <example>jan.novak</example>
     [StringLength(200, ErrorMessage = "Identifikátor uživatele smí mít nejvýše 200 znaků.")]
     public string? UserId { get; init; }
+
+    /// <summary>Optional estimated duration in minutes (1–1440).</summary>
+    /// <example>30</example>
+    [Range(1, 1440, ErrorMessage = "Estimated minutes must be between 1 and 1440.")]
+    public int? EstimatedMinutes { get; init; }
 }

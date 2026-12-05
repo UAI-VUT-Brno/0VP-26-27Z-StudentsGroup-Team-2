@@ -9,7 +9,7 @@ the issue wins only if it says so explicitly. Otherwise follow the rule and ment
 | Project | Folder | Contains | May reference |
 | ----- | ----- | ----- | ----- |
 | `UAI.ZeroVP.DTO` | `src/UAI.ZeroVP.DTO/` | Public request/response records (`Requests/`, `Responses/`) and `TodoPriority` (`Enums/`). DataAnnotations only. | nothing |
-| `UAI.ZeroVP.Data` | `src/UAI.ZeroVP.Data/` | Entity `Entities/TodoItem.cs`, contracts `Abstractions/ITodoRepository.cs` & `TodoQueryFilter.cs`, implementation `InMemory/InMemoryTodoRepository.cs` & `TodoStorageHostedService.cs`, DI registration `DependencyInjection/DataServiceCollectionExtensions.cs` | `DTO` |
+| `UAI.ZeroVP.Data` | `src/UAI.ZeroVP.Data/` | Entity `Entities/TodoItem.cs`, contracts `Abstractions/ITodoRepository.cs` & `TodoStatusFilter.cs`, implementation `InMemory/InMemoryTodoRepository.cs` & `TodoStorageHostedService.cs`, DI registration `DependencyInjection/DataServiceCollectionExtensions.cs` | `DTO` |
 | `UAI.ZeroVP.API` | `src/UAI.ZeroVP.API/` | `Program.cs`, `Runtime/`, `Controllers/`, `Mapping/TodoMapper.cs`, `Mcp/TodoMcpTools.cs`, `Middleware/` | `DTO`, `Data` |
 | `UAI.ZeroVP.UnitTests` | `tests/UAI.ZeroVP.UnitTests/` | xUnit tests organized in `Controllers/`, `Data/`, `Mapping/`, `Mcp/`, `Middleware/`, `Fixtures/` (Moq, FluentAssertions, `Microsoft.AspNetCore.Mvc.Testing`) | `API`, `Data` |
 
@@ -18,7 +18,7 @@ The dependency chain is one-way: `DTO` ← `Data` ← `API` ← `UnitTests`. Imp
 Forbidden:
 
 - a `ProjectReference` from `DTO` to anything, or from `Data` to `API`;
-- flat `.cs` files beside `.csproj` (except `Program.cs`; transitional root layout in `DTO`/`UnitTests` allowed only until `0VP-T2-32` merges);
+- flat `.cs` files beside `.csproj` (except `Program.cs`; transitional root layout in `DTO`/`UnitTests` allowed only until `0VP-T2-32` merges), or namespaces that do not follow folders (e.g. `UAI.ZeroVP.DTO.Requests`) after `0VP-T2-32`;
 - a new project or a new NuGet package unless the issue asks for it;
 - `using UAI.ZeroVP.Data.InMemory` in controllers or MCP tools. They talk to the store only through `ITodoRepository`;
 - `NullLogger<T>.Instance` fallback, nullable DI defaults, or synchronous file I/O in production constructors in `src/` (validate every dependency via `ArgumentNullException.ThrowIfNull(...)` and resolve required services via `GetRequiredService<T>()`).
@@ -43,7 +43,7 @@ so check the whole list:
 1. `TodoItem` in `src/UAI.ZeroVP.Data/Entities/TodoItem.cs`: keep `TodoItem` as a non-sealed `public record TodoItem : ICloneable, IComparable<TodoItem>` (`CompareTo` orders by `Priority` descending, then `CreatedAtUtc` ascending); add any new property with an English XML doc comment.
 2. `TodoItem.Clone()` & `ICloneable`: keep typed `public TodoItem Clone() => this with { };` and explicit `object ICloneable.Clone() => Clone();` so `Id` and every property are preserved on every repository read and write.
 3. `TodoItemDto`: add it if clients should see it. Keep internal fields such as `UpdatedAtUtc` out of the DTO.
-4. Request DTOs (`Requests/CreateTodoItemRequest.cs`, `Requests/UpdateTodoItemRequest.cs`, `Requests/RepeatTodoItemRequest.cs`): add writable fields (including optional `DueAtUtc` on `CreateTodoItemRequest` and `UpdateTodoItemRequest`) with DataAnnotations validation.
+4. Request DTOs (`Requests/CreateTodoItemRequest.cs`, `Requests/UpdateTodoItemRequest.cs`, `Requests/RepeatTodoItemRequest.cs`): add writable fields (including optional `DueAtUtc` on `CreateTodoItemRequest` and `UpdateTodoItemRequest`) with DataAnnotations validation. Every task has an owner: `TodoItem.UserId` is `required string` and `UserId` carries `[Required]` on all three request DTOs (missing `userId` → `400`); older `todos.json` items without `userId` are logged and assigned the seed owner `"team"` on load *(transitional optional `UserId` allowed until `0VP-T2-35` merges)*.
 5. `TodoMapper` in `src/UAI.ZeroVP.API/Mapping/TodoMapper.cs`:
    - `ToDto` (entity → DTO),
    - `ToEntity` (`CreateTodoItemRequest` → entity),
@@ -79,7 +79,7 @@ The XML comments feed the OpenAPI document and Swagger UI.
 Follow `src/UAI.ZeroVP.API/Controllers/TodosController.cs`:
 
 - `[ApiController]`, `[Route("api/todos")]`, `[Produces("application/json")]`, `[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]`, `sealed` class.
-- Never inspect `Assembly.GetExecutingAssembly()` or `Process.GetCurrentProcess()` in controllers; read API version from configuration (`Api:Version`, default `"v1"`), compute `Uptime` via `TimeProvider` and `ApplicationRuntimeInfo`, and use `Environment.ProcessId`.
+- Never inspect `Assembly.GetExecutingAssembly()` or `Process.GetCurrentProcess()` in controllers; read the API version once from configuration (`Api:Version`, default `"v1"`) and share it between the OpenAPI document and `/api/info`, compute `Uptime` via `TimeProvider` and `ApplicationRuntimeInfo`, and return no process id (`InstanceId` falls back to `Environment.MachineName`).
 - Route ids use the constraint `{id:guid}`.
 - Each action declares every status it can return with `[ProducesResponseType]`.
 - Accept `CancellationToken cancellationToken` as the last parameter and pass it to the repository.
@@ -106,7 +106,8 @@ Follow `src/UAI.ZeroVP.API/Mcp/TodoMcpTools.cs`. The MCP server at `/mcp` is **r
 ## 7. Repository and concurrency
 
 - `ITodoRepository` methods return `ValueTask` / `ValueTask<T>` (avoiding `Task.FromResult` allocations on synchronous paths) and take `CancellationToken cancellationToken = default` as the last parameter.
-- Keep parameterless `GetAllAsync(CancellationToken)` separate from filtered `QueryAsync(TodoQueryFilter, CancellationToken)`. Compare `UserId` with `StringComparer.Ordinal` (normalized on write, never `.Trim()` on read) and avoid dense ternary one-liners in `GetByIdAsync`.
+- Expose parameterless `GetAllAsync(CancellationToken)`, `GetByStatusAsync(TodoStatusFilter, CancellationToken)` and `GetByUserIdAsync(string userId, TodoStatusFilter, CancellationToken)` with non-nullable `userId` and enum `TodoStatusFilter { All, Open, Completed }` (no single method taking every nullable filter combination, no `TodoQueryFilter`). Controllers and MCP tools map the `?isCompleted=` query parameter explicitly (absent → `All`, `true` → `Completed`, `false` → `Open`).
+- Every method that accepts a `CancellationToken` calls `ThrowIfCancellationRequested()` and passes it to all I/O. Compare `UserId` with `StringComparer.Ordinal` (normalized on write, never `.Trim()` on read), avoid dense ternary one-liners in `GetByIdAsync`, and document its `null` result in `<returns>`.
 - `InMemoryTodoRepository` keeps items in a `ConcurrentDictionary<Guid, TodoItem>`, implements `IDisposable` (`SemaphoreSlim`), performs no synchronous file I/O in its constructor, and **clones on the way in and on the way out**.
 - Validate storage directory writability once at startup (`InitializeAsync`) instead of retrying `UnauthorizedAccessException` with `Task.Delay`. When `StorageFilePath` is configured, persist mutations write-through with an inter-process lock (`*.lock` + atomic `.tmp` replace) and synchronize from disk.
 - `TodoStorageHostedService` implements 2-method `IHostedService` (`StartAsync`/`StopAsync`) rather than 6-method `IHostedLifecycleService`, passes `CancellationToken`, and logs via `ILogger<TodoStorageHostedService>`.
@@ -122,7 +123,7 @@ Follow `src/UAI.ZeroVP.API/Mcp/TodoMcpTools.cs`. The MCP server at `/mcp` is **r
   Every repository call the new code makes needs a matching `Setup`, otherwise the test throws `MockException`.
 - Moq setups are expression trees and cannot use optional arguments. When a parameter is added to an
   `ITodoRepository` method, every existing `Setup`/`Verify` of that method must pass the new argument explicitly
-  (for example `r.GetAllAsync(It.IsAny<CancellationToken>())` or `r.QueryAsync(It.IsAny<TodoQueryFilter>(), It.IsAny<CancellationToken>())`). Otherwise the build fails with `CS0854`.
+  (for example `r.GetAllAsync(It.IsAny<CancellationToken>())` or `r.GetByUserIdAsync("alice", TodoStatusFilter.Open, It.IsAny<CancellationToken>())`). Otherwise the build fails with `CS0854`.
   Search all of `tests/` for the method name before changing a signature.
 - Repository tests use a real `InMemoryTodoRepository` (`SeedSampleData = false` unless the test needs the sample data).
 - MCP end-to-end tests use the shared `McpTestFixture` (Kestrel on a dynamic port). Do not create a second fixture type.

@@ -50,7 +50,7 @@ whenever the diff context is not enough. Cite every finding as `File:line` in th
 ### Dimension 1 – Architectural Layering
 
 - [ ] `ProjectReference`s stay one-way: `DTO <- Data <- API <- UnitTests` (`DTO` references nothing, `Data` never references `API`).
-- [ ] No flat `.cs` files beside `.csproj` in new/refactored layout (except `Program.cs`, and transitional `DTO`/`UnitTests` files until `0VP-T2-32` merges).
+- [ ] No flat `.cs` files beside `.csproj` in new/refactored layout (except `Program.cs`, and transitional `DTO`/`UnitTests` files until `0VP-T2-32` merges); namespaces follow folders.
 - [ ] No new `.csproj` project or NuGet package unless the linked issue explicitly requests it.
 - [ ] No `using UAI.ZeroVP.Data.InMemory` in controllers or `TodoMcpTools`; data access only through `ITodoRepository`.
 - [ ] `InMemoryTodoRepository` stays registered as a singleton (`AddInMemoryTodoData`); production constructors validate required dependencies via `ArgumentNullException.ThrowIfNull(...)` with zero `NullLogger<T>.Instance` fallback or sync I/O.
@@ -60,13 +60,13 @@ whenever the diff context is not enough. Cite every finding as `File:line` in th
 
 - [ ] Every new or changed `TodoItem` property walks all seven steps of `SOUL.md` §3.1: XML doc on non-sealed `record TodoItem : ICloneable, IComparable<TodoItem>`, `Clone()` / `ICloneable`, `TodoItemDto`,
       request DTOs with DataAnnotations (including optional `DueAtUtc` on `Create`/`Update`), all four `TodoMapper` methods (`ToDto`, `ToEntity`, `ToEntities`, `ApplyTo`),
-      nullable or defaulted for backward-compatible `todos.json`, seed kept at exactly **18** items.
+      nullable or defaulted for backward-compatible `todos.json` (except `UserId`, which is required once `0VP-T2-35` merges and is backfilled on load), seed kept at exactly **18** items, all with an owner.
 - [ ] Zero `DateTimeOffset.UtcNow`, `DateTime.UtcNow` or `DateTime.Now` in `src/`; time comes from `TimeProvider` or `nowUtc`.
 - [ ] Validation uses DataAnnotations on DTOs (no manual `if` checks in actions); errors are RFC 9457 `ProblemDetails` /
-      `ValidationProblemDetails`; `[ProducesResponseType]` for every status code (including `500 ProblemDetails` on touched controllers); `{id:guid}`; `CancellationToken` passed through; no `!await` in `if` or inline ternary `return await ... ? ... : ...`; no `Assembly.GetExecutingAssembly()` or `Process.GetCurrentProcess()` in controllers.
+      `ValidationProblemDetails`; `[ProducesResponseType]` for every status code (including `500 ProblemDetails` on touched controllers); `{id:guid}`; `CancellationToken` passed through; no `!await` in `if` or inline ternary `return await ... ? ... : ...`; no `Assembly.GetExecutingAssembly()` or `Process.GetCurrentProcess()` in controllers; API version read once (`Api:Version`, shared with OpenAPI) and no process id returned.
 - [ ] Every public type and member has English `/// <summary>` (plus `<param>`, `<response code>`, `<example>` like neighbours); no `CS1591`.
 - [ ] MCP tools keep `[McpServerTool(Name = "...", ReadOnly = true)]`, `[Description]` on method and every parameter, throw `McpException` with the id; `Program.cs` (if touched) gates `/mcp` behind `Mcp:Enabled`.
-- [ ] `ITodoRepository` / `InMemoryTodoRepository` (if touched) use `ValueTask`/`ValueTask<T>`, split parameterless `GetAllAsync` from `QueryAsync`, use `StringComparer.Ordinal`, implement `IDisposable`, validate storage writability at startup (`InitializeAsync`) without `Task.Delay` over `UnauthorizedAccessException`, persist write-through with inter-process locking when `StorageFilePath` is set, preserve `TryGetValue` + `TryUpdate` loop and all-or-nothing `AddRangeAsync` rollback; `TodoStorageHostedService` uses 2-method `IHostedService`.
+- [ ] `ITodoRepository` / `InMemoryTodoRepository` (if touched) use `ValueTask`/`ValueTask<T>`, expose `GetAllAsync` / `GetByStatusAsync(TodoStatusFilter)` / `GetByUserIdAsync(string userId, TodoStatusFilter)` (no nullable multi-filter method, no `TodoQueryFilter`), use every accepted `CancellationToken`, document the `null` result of `GetByIdAsync`, use `StringComparer.Ordinal`, implement `IDisposable`, validate storage writability at startup (`InitializeAsync`) without `Task.Delay` over `UnauthorizedAccessException`, persist write-through with inter-process locking when `StorageFilePath` is set, preserve `TryGetValue` + `TryUpdate` loop and all-or-nothing `AddRangeAsync` rollback; `TodoStorageHostedService` uses 2-method `IHostedService`.
 - [ ] Added and modified `.cs` files have a UTF-8 BOM: every `MISSING_BOM` line of the byte check is a finding at `<path>:1`
       (trust the byte check, not the diff text; if it is `unavailable`, say so in the Summary); no `#pragma warning disable`,
       `#nullable disable`, `!` null-forgiving operator or `NoWarn`; no whitespace errors.

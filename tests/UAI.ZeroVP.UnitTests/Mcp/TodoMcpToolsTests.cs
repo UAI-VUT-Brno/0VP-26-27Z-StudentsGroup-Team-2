@@ -42,7 +42,7 @@ public sealed class TodoMcpToolsTests
     {
         var items = new[] { CreateEntity("First", userId: "alice"), CreateEntity("Second", isCompleted: true) };
         _repository
-            .Setup(r => r.GetAllAsync(null, null, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(items);
 
         var result = await _tools.ListTodos();
@@ -55,13 +55,13 @@ public sealed class TodoMcpToolsTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ListTodos_FilteredByIsCompleted_PassesFilterToRepository(bool isCompleted)
+    [InlineData(true, TodoStatusFilter.Completed)]
+    [InlineData(false, TodoStatusFilter.Open)]
+    public async Task ListTodos_FilteredByIsCompleted_PassesStatusFilterToRepository(bool isCompleted, TodoStatusFilter expectedStatus)
     {
         var items = new[] { CreateEntity("Task", isCompleted) };
         _repository
-            .Setup(r => r.GetAllAsync(isCompleted, null, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetByStatusAsync(expectedStatus, It.IsAny<CancellationToken>()))
             .ReturnsAsync(items);
 
         var result = await _tools.ListTodos(isCompleted: isCompleted);
@@ -72,15 +72,17 @@ public sealed class TodoMcpToolsTests
         _repository.VerifyAll();
     }
 
-    [Fact]
-    public async Task ListTodos_FilteredByUserId_PassesFilterToRepository()
+    [Theory]
+    [InlineData("alice")]
+    [InlineData(" alice ")]
+    public async Task ListTodos_FilteredByUserId_PassesTrimmedUserIdToRepository(string userId)
     {
         var items = new[] { CreateEntity("Alice's task", userId: "alice") };
         _repository
-            .Setup(r => r.GetAllAsync(null, "alice", It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetByUserIdAsync("alice", TodoStatusFilter.All, It.IsAny<CancellationToken>()))
             .ReturnsAsync(items);
 
-        var result = await _tools.ListTodos(userId: "alice");
+        var result = await _tools.ListTodos(userId: userId);
 
         var dto = Assert.Single(result);
         Assert.Equal("alice", dto.UserId);
@@ -91,7 +93,7 @@ public sealed class TodoMcpToolsTests
     public async Task ListTodos_EmptyRepository_ReturnsEmptyList()
     {
         _repository
-            .Setup(r => r.GetAllAsync(false, "bob", It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetByUserIdAsync("bob", TodoStatusFilter.Open, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<TodoItem>());
 
         var result = await _tools.ListTodos(isCompleted: false, userId: "bob");

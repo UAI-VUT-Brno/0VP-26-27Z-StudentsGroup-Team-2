@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using UAI.ZeroVP.API.Mapping;
 using UAI.ZeroVP.Data.Abstractions;
+using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.DTO.Requests;
 using UAI.ZeroVP.DTO.Responses;
 
@@ -40,7 +41,21 @@ public sealed class TodosController : ControllerBase
         [FromQuery] string? userId,
         CancellationToken cancellationToken)
     {
-        var items = await _repository.GetAllAsync(isCompleted, userId, cancellationToken);
+        var status = TodoStatusFilterMapping.FromIsCompleted(isCompleted);
+
+        IReadOnlyList<TodoItem> items;
+        if (!string.IsNullOrWhiteSpace(userId))
+        {
+            items = await _repository.GetByUserIdAsync(userId.Trim(), status, cancellationToken);
+        }
+        else if (status == TodoStatusFilter.All)
+        {
+            items = await _repository.GetAllAsync(cancellationToken);
+        }
+        else
+        {
+            items = await _repository.GetByStatusAsync(status, cancellationToken);
+        }
 
         return Ok(items.Select(item => item.ToDto()).ToList());
     }

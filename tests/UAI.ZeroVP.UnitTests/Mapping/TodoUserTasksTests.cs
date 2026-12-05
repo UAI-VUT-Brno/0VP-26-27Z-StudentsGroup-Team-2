@@ -124,71 +124,84 @@ public sealed class TodoUserTasksTests
 
     private static async Task<InMemoryTodoRepository> CreateRepositoryAsync()
     {
-        var repository = new InMemoryTodoRepository(new InMemoryTodoOptions { SeedSampleData = false });
+        var repository = new InMemoryTodoRepository(
+            new InMemoryTodoOptions { SeedSampleData = false },
+            TimeProvider.System,
+            NullLogger<InMemoryTodoRepository>.Instance);
         await repository.AddAsync(CreateItem("alice"));
         await repository.AddAsync(CreateItem("alice", isCompleted: true));
         await repository.AddAsync(CreateItem("bob"));
-        await repository.AddAsync(CreateItem(null));
+        await repository.AddAsync(CreateItem("team"));
         return repository;
     }
 
     [Theory]
     [InlineData("alice", 2)]
-    [InlineData("  alice ", 2)]
     [InlineData("bob", 1)]
     [InlineData("nikdo", 0)]
-    public async Task GetAllAsync_FiltersByUserId(string userId, int expectedCount)
+    public async Task GetByUserIdAsync_FiltersByUserId(string userId, int expectedCount)
     {
         var repository = await CreateRepositoryAsync();
 
-        var items = await repository.GetAllAsync(userId: userId);
+        var items = await repository.GetByUserIdAsync(userId, TodoStatusFilter.All);
 
         Assert.Equal(expectedCount, items.Count);
-        Assert.All(items, i => Assert.Equal(userId.Trim(), i.UserId));
+        Assert.All(items, i => Assert.Equal(userId, i.UserId));
     }
 
     [Theory]
-    [InlineData(true, 1)]
-    [InlineData(false, 1)]
-    public async Task GetAllAsync_CombinesUserIdAndCompletionFilter(bool isCompleted, int expectedCount)
+    [InlineData(TodoStatusFilter.Completed, true)]
+    [InlineData(TodoStatusFilter.Open, false)]
+    public async Task GetByUserIdAsync_CombinesUserIdAndStatusFilter(TodoStatusFilter status, bool expectedIsCompleted)
     {
         var repository = await CreateRepositoryAsync();
 
-        var items = await repository.GetAllAsync(isCompleted, "alice");
+        var item = Assert.Single(await repository.GetByUserIdAsync("alice", status));
 
-        Assert.Equal(expectedCount, items.Count);
-        Assert.All(items, i => Assert.Equal(isCompleted, i.IsCompleted));
+        Assert.Equal(expectedIsCompleted, item.IsCompleted);
+    }
+
+    // --- Kontroler ----------------------------------------------------------------
+
+    [Theory]
+    [InlineData("alice")]
+    [InlineData("  alice ")]
+    public async Task Controller_GetAll_PassesTrimmedUserIdToRepository_AndReturnsFilteredDtos(string userId)
+    {
+        var items = new[] { CreateItem("alice"), CreateItem("alice") };
+        var repository = new Mock<ITodoRepository>(MockBehavior.Strict);
+        repository
+            .Setup(r => r.GetByUserIdAsync("alice", TodoStatusFilter.Open, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(items);
+        var controller = new TodosController(repository.Object, TimeProvider.System, NullLogger<TodosController>.Instance);
+
+        var result = await controller.GetAll(false, userId, CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        var dtos = Assert.IsAssignableFrom<IReadOnlyList<TodoItemDto>>(ok.Value);
+        Assert.Equal(items.Select(i => i.Id), dtos.Select(d => d.Id));
+        Assert.All(dtos, d => Assert.Equal("alice", d.UserId));
+        repository.VerifyAll();
     }
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task GetAllAsync_NullOrWhitespaceUserId_ReturnsAllUsers(string? userId)
+    public async Task Controller_GetAll_NullOrWhitespaceUserId_ReturnsTasksOfAllUsers(string? userId)
     {
-        var repository = await CreateRepositoryAsync();
-
-        Assert.Equal(4, (await repository.GetAllAsync(userId: userId)).Count);
-    }
-
-    // --- Kontroler ----------------------------------------------------------------
-
-    [Fact]
-    public async Task Controller_GetAll_PassesUserIdToRepository_AndReturnsFilteredDtos()
-    {
-        var items = new[] { CreateItem("alice"), CreateItem("alice") };
+        var items = new[] { CreateItem("alice"), CreateItem("bob") };
         var repository = new Mock<ITodoRepository>(MockBehavior.Strict);
         repository
-            .Setup(r => r.GetAllAsync(false, "alice", It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(items);
         var controller = new TodosController(repository.Object, TimeProvider.System, NullLogger<TodosController>.Instance);
 
-        var result = await controller.GetAll(false, "alice", CancellationToken.None);
+        var result = await controller.GetAll(null, userId, CancellationToken.None);
 
         var ok = Assert.IsType<OkObjectResult>(result.Result);
         var dtos = Assert.IsAssignableFrom<IReadOnlyList<TodoItemDto>>(ok.Value);
-        Assert.Equal(items.Select(i => i.Id), dtos.Select(d => d.Id));
-        Assert.All(dtos, d => Assert.Equal("alice", d.UserId));
+        Assert.Equal(2, dtos.Count);
         repository.VerifyAll();
     }
 }

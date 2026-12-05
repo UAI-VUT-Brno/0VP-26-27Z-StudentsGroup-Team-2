@@ -107,9 +107,10 @@ public sealed class McpServerIntegrationTests : IClassFixture<McpTestFixture>
         var result = await client.CallToolAsync("list_todos");
         var tasks = DeserializeToolResult<List<TodoItemDto>>(result);
 
-        // Seed() creates 18 tasks (4 unassigned + 5 alice + 5 bob + 4 charlie)
+        // Seed() creates 18 tasks (4 team + 5 alice + 5 bob + 4 charlie), every task has an owner
         Assert.Equal(18, tasks.Count);
-        Assert.Contains(tasks, t => t.UserId is null);
+        Assert.All(tasks, t => Assert.False(string.IsNullOrWhiteSpace(t.UserId)));
+        Assert.Equal(4, tasks.Count(t => t.UserId == "team"));
         Assert.Contains(tasks, t => t.UserId == "alice");
         Assert.Contains(tasks, t => t.UserId == "bob");
         Assert.Contains(tasks, t => t.UserId == "charlie");

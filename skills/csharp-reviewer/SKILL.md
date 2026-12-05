@@ -64,7 +64,7 @@ Pick the first mode the current runtime supports:
 1. **Antigravity (native subagents).** Register the subagent once with `define_subagent`
    (name and `EnableWriteTools: false` from the frontmatter, the agent file body as system instructions),
    then run it with `invoke_subagent`, passing the filled-in `prompts/review-pull-request.md` as the task.
-2. **VS Code GitHub Copilot (agent mode) or Claude Code (`Task` tool).** Use the subagent tool (`agent/runSubagent`, *Run Subagent*).
+2. **VS Code GitHub Copilot (agent mode) or Claude Code (`Task` tool).** Use the subagent tool: `agent/runSubagent` (*Run Subagent*) in Copilot, `Task` in Claude Code.
    The subagent does not see this conversation, so its prompt contains, in this order: the line
    `You are read-only. Do not create, edit or delete any file.`, the full agent file, `SOUL.md` and the filled-in prompt template.
 3. **No subagent support.** Run Stage 3 yourself: load the agent file as your role, follow its read-only scope literally,

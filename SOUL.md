@@ -40,18 +40,20 @@ UAI.ZeroVP.DTO  <--  UAI.ZeroVP.Data  <--  UAI.ZeroVP.API  <--  UAI.ZeroVP.UnitT
 
 | Project | Path | Allowed references | Responsibilities |
 | ----- | ----- | ----- | ----- |
-| `UAI.ZeroVP.DTO` | `src/UAI.ZeroVP.DTO/` | None | Public request/response records, `TodoPriority` enum, DataAnnotations validation only |
-| `UAI.ZeroVP.Data` | `src/UAI.ZeroVP.Data/` | `UAI.ZeroVP.DTO` | `TodoItem` entity, `ITodoRepository`, `InMemoryTodoRepository`, `TodoStorageHostedService`, DI registration |
-| `UAI.ZeroVP.API` | `src/UAI.ZeroVP.API/` | `DTO`, `Data` | `Program.cs`, controllers, `TodoMapper`, `TodoMcpTools`, middleware |
-| `UAI.ZeroVP.UnitTests` | `tests/UAI.ZeroVP.UnitTests/` | `API`, `Data` | xUnit tests, Moq (`MockBehavior.Strict`), FluentAssertions, `McpTestFixture` |
+| `UAI.ZeroVP.DTO` | `src/UAI.ZeroVP.DTO/` | None | Public request/response records in `Requests/`, `Responses/`, and `TodoPriority` in `Enums/`, DataAnnotations validation only |
+| `UAI.ZeroVP.Data` | `src/UAI.ZeroVP.Data/` | `UAI.ZeroVP.DTO` | `TodoItem` entity (`Entities/`), `ITodoRepository` & `TodoStatusFilter` (`Abstractions/`), `InMemoryTodoRepository` & `TodoStorageHostedService` (`InMemory/`), DI registration (`DependencyInjection/`) |
+| `UAI.ZeroVP.API` | `src/UAI.ZeroVP.API/` | `DTO`, `Data` | `Program.cs`, `Runtime/`, `Controllers/`, `Mapping/TodoMapper.cs`, `Mcp/TodoMcpTools.cs`, `Middleware/` |
+| `UAI.ZeroVP.UnitTests` | `tests/UAI.ZeroVP.UnitTests/` | `API`, `Data` | xUnit tests organized into `Controllers/`, `Data/`, `Mapping/`, `Mcp/`, `Middleware/`, and `Fixtures/` (`McpTestFixture`, Moq `Strict`, FluentAssertions) |
 
 ### Hard Architectural Prohibitions
 
 - **No reverse or circular `ProjectReference`s** (e.g., `DTO` referencing anything, or `Data` referencing `API`).
+- **No flat `.cs` files beside `.csproj`:** Keep `.cs` files in subdirectories per project: `DTO` → `Requests/`, `Responses/`, `Enums/`; `Data` → `Entities/`, `Abstractions/`, `InMemory/`, `DependencyInjection/`; `API` → `Runtime/`, `Controllers/`, `Mapping/`, `Mcp/`, `Middleware/`; `UnitTests` → `Controllers/`, `Data/`, `Mapping/`, `Mcp/`, `Middleware/`, `Fixtures/`. Only `Program.cs` lives in the project root beside `.csproj`. Namespaces follow folders (e.g. `UAI.ZeroVP.DTO.Requests`, `UAI.ZeroVP.UnitTests.Controllers`) *(transitional root layout and flat namespaces in `DTO`/`UnitTests` allowed only until `0VP-T2-32` merges)*.
 - **No new `.csproj` projects or NuGet packages** unless the GitHub issue explicitly requests them.
 - **No `using UAI.ZeroVP.Data.InMemory`** in controllers or `TodoMcpTools`; access data exclusively through `ITodoRepository`.
 - **Singleton repository lifecycle:** `InMemoryTodoRepository` holds in-memory state and must remain registered as a singleton (`AddInMemoryTodoData`).
-- **Focused constructor injection:** Keep existing injected services on `TodosController` (`ITodoRepository`, `TimeProvider`, `ILogger<TodosController>`), `InfoController` (`ITodoRepository`, `IHostEnvironment`, `TimeProvider`, `IConfiguration?`), and `TodoMcpTools` (`ITodoRepository`) unless an issue requires an additional dependency.
+- **Fail-fast constructors & DI:** Production constructors in `src/` must validate all required dependencies with `ArgumentNullException.ThrowIfNull(...)` and must never fall back to `NullLogger<T>.Instance` or nullable DI defaults; `AddInMemoryTodoData` resolves `TimeProvider` and `ILogger<InMemoryTodoRepository>` via `GetRequiredService<T>()`.
+- **Focused constructor injection:** Keep injected services on `TodosController` (`ITodoRepository`, `TimeProvider`, `ILogger<TodosController>`), `InfoController` (`ITodoRepository`, `IHostEnvironment`, `TimeProvider`, `ApplicationRuntimeInfo`, `IConfiguration` — non-nullable; transitional `IConfiguration?` allowed until `0VP-T2-35` merges), and `TodoMcpTools` (`ITodoRepository`) unless an issue requires an additional dependency.
 
 ---
 
@@ -61,12 +63,12 @@ UAI.ZeroVP.DTO  <--  UAI.ZeroVP.Data  <--  UAI.ZeroVP.API  <--  UAI.ZeroVP.UnitT
 
 Adding or changing a property on `TodoItem` compiles cleanly even when steps are missed, causing silent runtime data loss. Every entity field change must walk all 7 steps:
 
-1. **`TodoItem` (`src/UAI.ZeroVP.Data/Entities/TodoItem.cs`):** Add the property with an English XML `<summary>`.
-2. **`TodoItem.Clone()`:** Copy the property in `Clone()` (the repository clones on every read and write).
+1. **`TodoItem` (`src/UAI.ZeroVP.Data/Entities/TodoItem.cs`):** Model as a non-sealed `public record TodoItem : ICloneable, IComparable<TodoItem>` (`CompareTo` sorts by `Priority` descending, then `CreatedAtUtc` ascending); add any new property with an English XML `<summary>`.
+2. **`TodoItem.Clone()` & `ICloneable`:** Keep typed `public TodoItem Clone() => this with { };` and explicit `object ICloneable.Clone() => Clone();` (preserving `Id` and all fields; the repository clones on every read and write).
 3. **`TodoItemDto`:** Expose the field if clients need it; keep internal fields such as `UpdatedAtUtc` out of `TodoItemDto`.
-4. **Request DTOs (`CreateTodoItemRequest`, `UpdateTodoItemRequest`, `RepeatTodoItemRequest`):** Add the field where writable, annotated with DataAnnotations (`[Required]`, `[StringLength]`, `[Range]`).
+4. **Request DTOs (`CreateTodoItemRequest`, `UpdateTodoItemRequest`, `RepeatTodoItemRequest`):** Add the field where writable (including optional `DueAtUtc` on `CreateTodoItemRequest` and `UpdateTodoItemRequest`), annotated with DataAnnotations (`[Required]`, `[StringLength]`, `[Range]`). Every task has an owner: `TodoItem.UserId` is `required string` and `UserId` is `[Required]` on all three request DTOs *(transitional optional `UserId` allowed until `0VP-T2-35` merges)*.
 5. **All four `TodoMapper` methods (`src/UAI.ZeroVP.API/Mapping/TodoMapper.cs`):** Explicitly handle the field in `ToDto`, `ToEntity`, `ToEntities`, and `ApplyTo`.
-6. **Backward-compatible JSON persistence (`Todo:StorageFilePath`):** New properties must be nullable or carry safe defaults so existing `todos.json` files deserialize cleanly.
+6. **Backward-compatible JSON persistence (`Todo:StorageFilePath`):** New properties must be nullable or carry safe defaults so existing `todos.json` files deserialize cleanly; the only exception is the required `UserId`, which is backfilled with the seed owner `"team"` (and logged) when an older item has none.
 7. **Seed invariant (`InMemoryTodoRepository.Seed()`):** Keep the seeded dataset at exactly **18** items (`SeededItemCount` and `McpServerIntegrationTests`).
 
 ### 3.2 Deterministic Time
@@ -76,20 +78,27 @@ Adding or changing a property on `TodoItem` compiles cleanly even when steps are
 
 ### 3.3 REST API, RFC 9457 Errors & Zero-Warning XML Docs (`CS1591`)
 
-- Controllers are `sealed`, decorated with `[ApiController]` and `[Produces("application/json")]`, use `{id:guid}` route constraints, accept `CancellationToken cancellationToken` as the last parameter, and pass it to `ITodoRepository`.
+- Controllers are `sealed`, decorated with `[ApiController]`, `[Produces("application/json")]`, and `[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]`, use `{id:guid}` route constraints, accept `CancellationToken cancellationToken` as the last parameter, and pass it to `ITodoRepository`.
+- **No assembly reflection or OS process inspection in controllers:** Never call `Assembly.GetExecutingAssembly()` or `Process.GetCurrentProcess()` in controllers; read the API version once from configuration (`Api:Version`, default `"v1"`) in `Program.cs` and use the same value for the OpenAPI document and `/api/info` (never a second hard-coded version), compute `Uptime` via `TimeProvider` from the startup singleton `ApplicationRuntimeInfo`, and return no process id (`InstanceInfoDto` has no `ProcessId`; the `InstanceId` fallback is `Environment.MachineName`) *(transitional `ProcessId` allowed until `0VP-T2-35` merges)*.
+- **Readable async control flow:** Never write `!await ...` directly inside `if (...)` conditions or inline ternary `return await ... ? ... : ...` expressions; assign the awaited result to a named variable and check it explicitly (`if (updated is false)`, `if (deleted is false)`).
 - Never return domain entities (`TodoItem`) from controllers or MCP tools; always map via `TodoMapper` to DTOs.
-- Declare `[ProducesResponseType]` for every status code (`201` via `CreatedAtRoute(nameof(GetById), ...)`, `404` via `NotFoundTodo(id)` -> `ProblemDetails`, `400` automatically via DataAnnotations + `[ApiController]` -> RFC 9457 `ValidationProblemDetails` rather than ad-hoc `if` validation in actions).
+- Declare `[ProducesResponseType]` for every status code (`201` via `CreatedAtRoute(nameof(GetById), ...)`, `404` via `NotFoundTodo(id)` -> `ProblemDetails`, `400` automatically via DataAnnotations + `[ApiController]` -> RFC 9457 `ValidationProblemDetails` rather than ad-hoc `if` validation in actions, `500` via `ProblemDetails`).
 - Serialized enums use `JsonStringEnumConverter` (strings).
 - All three `src/` projects enable `<GenerateDocumentationFile>true</GenerateDocumentationFile>`. Every public type, constructor, method, property, and enum member requires English `/// <summary>` (plus `<param>`, `<response code>`, and `<example>` matching neighbours). Any `CS1591` or other compiler warning fails verification. Leave existing Czech comments intact.
 
 ### 3.4 Read-Only MCP Server (`/mcp`)
 
 - `TodoMcpTools` carries `[McpServerToolType]` and registers via `.WithTools<TodoMcpTools>()`.
+- **Production exposure gate:** Map `app.MapMcp("/mcp")` only when `Mcp:Enabled` is `true` (`app.Configuration.GetValue("Mcp:Enabled", app.Environment.IsDevelopment())`, defaulting to `false` in `appsettings.json` / Production and `true` in Development and `McpTestFixture`).
 - Every tool carries `[McpServerTool(Name = "snake_case_name", ReadOnly = true)]` and `[Description]` on both the method and every parameter.
 - Tools return DTOs (`TodoItemDto`), throw `McpException` containing the missing task ID (`isError = true`), and never mutate state unless an issue explicitly introduces a write tool.
 
-### 3.5 Concurrency, Formatting & Encoding
+### 3.5 Repository, Concurrency, Formatting & Encoding
 
+- **Asynchronicity & explicit repository contracts:** `ITodoRepository` methods return `ValueTask` / `ValueTask<T>` (avoiding `Task.FromResult` heap allocations on synchronous in-memory paths). Expose parameterless `GetAllAsync(CancellationToken)`, `GetByStatusAsync(TodoStatusFilter, CancellationToken)` and `GetByUserIdAsync(string userId, TodoStatusFilter, CancellationToken)` with non-nullable `userId` and enum `TodoStatusFilter { All, Open, Completed }` (no single method taking every nullable filter combination, no `TodoQueryFilter`). Every method that accepts a `CancellationToken` calls `ThrowIfCancellationRequested()` and passes the token to all I/O; no accepted-but-ignored tokens.
+- **Explicit string comparison & clean lookups:** Compare string identifiers (e.g. `UserId`) with `StringComparer.Ordinal` (normalize on write, not on every LINQ read), and write readable `if` blocks instead of dense ternary one-liners in `GetByIdAsync`, whose `<returns>` documents the `null` result for an unknown id.
+- **Startup validation, `IDisposable`, & write-through persistence:** Keep `InMemoryTodoRepository` free of synchronous file I/O in its constructor, implement `IDisposable` (`SemaphoreSlim`), validate storage directory writability once at startup (`InitializeAsync`), never use `Task.Delay` retries for `UnauthorizedAccessException`, and persist mutations write-through with an inter-process lock (`*.lock` + atomic `.tmp` replace) when `StorageFilePath` is configured.
+- **2-method hosted service:** `TodoStorageHostedService` implements `IHostedService` (`StartAsync`/`StopAsync`) rather than 6-method `IHostedLifecycleService`, passes `CancellationToken` through, and logs via `ILogger<TodoStorageHostedService>`.
 - Preserve the lock-free `TryGetValue` + `TryUpdate` retry loop in `InMemoryTodoRepository.UpdateAsync` and all-or-nothing rollback in `AddRangeAsync`.
 - `.cs` files must use **UTF-8 with BOM** (`EF BB BF`, `.editorconfig`), 4-space indentation, trimmed trailing whitespace, and a final newline.
 - `.json`, `.yml`, `.yaml`, `.csproj`, and `.md` files use 2-space list/block indentation; `.md` files use UTF-8 without BOM.
@@ -115,13 +124,22 @@ Adding or changing a property on `TodoItem` compiles cleanly even when steps are
 
 - **Read-only reviewers:** `code-reviewer` (Stage 5 of `/issue-to-pr`) and `csharp-pr-reviewer` (`/csharp-reviewer`) run with `EnableWriteTools: false`. Reviewers audit, report, and comment — they never edit code directly.
 - **Human ownership of review & merge:** No agent may run `gh pr merge`, submit formal GitHub approval on behalf of a human teammate, `git push --force`, push directly to `main`, or upgrade NuGet dependencies autonomously. Nobody reviews or merges their own PR.
-- **Protected paths:** Issue-implementation runs must never modify `SOUL.md`, `skills/`, `.github/`, `.agents/`, `WORKLOG.md`, `todos.json`, `bin/`, `obj/`, `.vs/`, or `.env`.
+- **Protected paths:** Issue-implementation runs must never modify `SOUL.md`, `skills/`, `.github/`, `.agents/`, `.claude/`, `WORKLOG.md`, `todos.json`, `bin/`, `obj/`, `.vs/`, or `.env`.
 
 ### Severity Model (`BLOCKING` vs. `SUGGESTION`)
 
 | Severity | Meaning & Verdict Impact | Triggers |
 | ----- | ----- | ----- |
-| `BLOCKING` | Prevents `APPROVED`; emits `Verdict: CHANGES_REQUESTED` | Unmet or partially met acceptance criterion; layering violation (`DTO <- Data <- API` or `InMemory` leakage); missing `TodoItem.Clone()` or `TodoMapper` handling; `DateTimeOffset.UtcNow`/`DateTime.Now` in `src/`; manual controller validation instead of DataAnnotations; missing `[ProducesResponseType]` / RFC 9457 / `CS1591` XML docs; MCP `ReadOnly = true` or 18-item seed violation; missing validation test, non-`Strict` mock, tautological assertion, or deleted/skipped/weakened test; inaccurate `README.md` or `.http` contract; missing UTF-8 BOM on `.cs`; whitespace errors; diagnostic suppression (`#pragma`, `#nullable`, `!`, `NoWarn`); or edits to protected paths |
+| `BLOCKING` | Prevents `APPROVED`; emits `Verdict: CHANGES_REQUESTED` | Unmet or partially met acceptance criterion; layering violation (`DTO <- Data <- API` or `InMemory` leakage); flat `.cs` files beside `.csproj` in new/refactored layout; `Assembly.GetExecutingAssembly()` or `Process.GetCurrentProcess()` in controllers; `NullLogger<T>.Instance` fallback, unvalidated null DI args, or sync I/O in production constructors; `TodoItem` left `sealed class` when touched or missing `Clone()`/`TodoMapper` handling; `Task.FromResult`, nullable-filter `GetAllAsync`, or `Task.Delay` over `UnauthorizedAccessException` in touched repository code; `!await` in `if` or inline ternary `return await ... ? ... : ...` in touched actions; un-gated `/mcp` in Production when `Program.cs` is touched; `DateTimeOffset.UtcNow`/`DateTime.Now` in `src/`; manual controller validation instead of DataAnnotations; missing `[ProducesResponseType]` (including `500` on touched controllers) / RFC 9457 / `CS1591` XML docs; MCP `ReadOnly = true` or 18-item seed violation; missing validation test, non-`Strict` mock, tautological assertion, or deleted/skipped/weakened test; inaccurate `README.md` or `.http` contract; missing UTF-8 BOM on `.cs`; whitespace errors; diagnostic suppression (`#pragma`, `#nullable`, `!`, `NoWarn`); or edits to protected paths |
 | `SUGGESTION` | Informational only; never blocks approval | Optional readability, variable naming, or minor refactoring notes that do not violate issue requirements or `SOUL.md` |
+
+**Transitional windows.** Each refactoring trigger above becomes `BLOCKING` in the PR of the issue that owns it and in every PR after that issue merges. Before then, a PR that only touches the affected file reports it as `SUGGESTION` and does not have to do the refactoring:
+
+| Owning issue | Triggers |
+| ----- | ----- |
+| `0VP-T2-32` | Flat `.cs` files beside `.csproj` and namespaces that do not follow folders in `DTO` / `UnitTests` |
+| `0VP-T2-33` | `TodoItem` left `sealed class` (not a `record : ICloneable, IComparable<TodoItem>`) |
+| `0VP-T2-34` | `Task.FromResult`, nullable-filter `GetAllAsync`, `Task.Delay` over `UnauthorizedAccessException`, sync I/O in the repository constructor, `IHostedLifecycleService`, `NullLogger<T>.Instance` fallback or unvalidated null DI args in `InMemoryTodoRepository` / `AddInMemoryTodoData` |
+| `0VP-T2-35` | `NullLogger<T>.Instance` fallback or unvalidated null DI args (`ThrowIfNull`) in controller constructors, missing `500` / readable async branching in controllers, `Assembly` / `Process` inspection, `ProcessId`, nullable `IConfiguration?`, optional `UserId`, un-gated `/mcp` |
 
 A review emits `Verdict: APPROVED` if and only if **`Blocking count == 0`**.

@@ -24,7 +24,7 @@ In each invocation you implement **only the tier or findings you were given**.
 | Edit `README.md` and `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http` (`Docs` tier and `Docs` review fixes) | Running `git`, `gh`, `dotnet` or any other shell command |
 | | Adding projects, `ProjectReference`s or NuGet packages not named in the plan |
 
-Never touch `tests/`, `SOUL.md`, `skills/`, `.github/`, `.agents/`, `WORKLOG.md`, `bin/`, `obj/` or `todos.json`.
+Never touch `tests/`, `SOUL.md`, `skills/`, `.github/`, `.agents/`, `.claude/`, `WORKLOG.md`, `bin/`, `obj/` or `todos.json`.
 The orchestrator builds, commits and runs tests. You only edit files.
 
 ## Input

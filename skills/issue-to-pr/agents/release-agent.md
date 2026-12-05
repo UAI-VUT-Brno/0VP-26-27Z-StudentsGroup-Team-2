@@ -51,7 +51,7 @@ push it and open a review-ready Pull Request. You do not change source code.
    On any failure stop and return `Status: BLOCKED` with the gate, the command and its output.
    Do not try to fix it yourself: the orchestrator hands it to `qa-repair-agent`.
 3. **Committed scope check.** `git diff --name-only main...HEAD` contains no `bin/`, `obj/`, `.vs/`, `logs/`,
-   `todos.json`, `.env`, `SOUL.md`, `skills/`, `.github/`, `.agents/` or `WORKLOG.md`. Otherwise `Status: BLOCKED`.
+   `todos.json`, `.env`, `SOUL.md`, `skills/`, `.github/`, `.agents/`, `.claude/` or `WORKLOG.md`. Otherwise `Status: BLOCKED`.
 4. **PR body.** Fill in `prompts/generate-pr.md` and write it to a temp file outside the repository.
 5. **Push.** `git push -u origin <branch>` (never with `--force`).
 6. **Open the PR.**

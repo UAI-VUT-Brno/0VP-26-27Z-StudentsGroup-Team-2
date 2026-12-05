@@ -83,10 +83,10 @@ Pick the first mode the current runtime supports:
    `define_subagent`: the name and `EnableWriteTools` value come from the agent file's frontmatter,
    and the agent file body is the subagent's system instructions. Then run each stage with
    `invoke_subagent`, passing the filled-in prompt template from `prompts/` as the task.
-2. **VS Code GitHub Copilot (agent mode).** Use the subagent tool (`agent/runSubagent`, shown as
-   *Run Subagent*). A subagent does not see this conversation, so its prompt must contain, in this order:
+2. **VS Code GitHub Copilot (agent mode) or Claude Code (`Task` tool).** Use the subagent tool: `agent/runSubagent` (shown as
+   *Run Subagent*) in Copilot, `Task` in Claude Code. A subagent does not see this conversation, so its prompt must contain, in this order:
    the full agent file, `SOUL.md` and both rule files, the filled-in prompt template and the stage input.
-   Copilot cannot enforce `EnableWriteTools: false` for such a subagent, so for **both**
+   Neither Copilot nor Claude Code can enforce `EnableWriteTools: false` for such a subagent, so for **both**
    `architect-planner` and `code-reviewer` state the restriction explicitly at the top of the prompt:
    `You are read-only. Do not create, edit or delete any file.`
 3. **No subagent support.** Run the stage yourself: load the agent file as your role for that stage,
@@ -137,7 +137,7 @@ It must also list breaking sites and *New test cases* with a `Criterion #` colum
 Check these three gates in order:
 
 1. **Path gate:** the plan exists, every file path is inside `src/`, `tests/`, `README.md` or
-   `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`, and it does not touch `SOUL.md`, `skills/`, `.github/`, `.agents/` or `WORKLOG.md`.
+   `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`, and it does not touch `SOUL.md`, `skills/`, `.github/`, `.agents/`, `.claude/` or `WORKLOG.md`.
 2. **Coverage gate:** every numbered item in *Acceptance criteria* maps to at least one entry in *New test cases* (`Criterion #`).
 3. **Ambiguity gate:** if *Open questions* starts with or contains `BLOCKING:`, **ABORT** immediately with the blocking question
    instead of guessing (`RULE_PRECEDENCE:` conflicts resolved by `rules/dotnet-architecture.md` may proceed and are noted in the PR).

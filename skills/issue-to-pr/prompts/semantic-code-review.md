@@ -61,13 +61,14 @@ Inspect the diff and open the full affected files in `src/`, `tests/`, `README.m
 
 ### Pass 2 – Silent `.NET 10` & Domain Invariants
 Verify every invariant that compiles cleanly even when violated:
-- [ ] New `TodoItem` properties have XML docs and are copied in `TodoItem.Clone()`.
-- [ ] All four `TodoMapper` methods (`ToDto`, `ToEntity`, `ToEntities`, `ApplyTo`) handle new fields explicitly and consistently.
+- [ ] New `TodoItem` properties have XML docs and are preserved in `Clone()` (`TodoItem` is a non-sealed `record` implementing `ICloneable` and `IComparable<TodoItem>`).
+- [ ] All four `TodoMapper` methods (`ToDto`, `ToEntity`, `ToEntities`, `ApplyTo`) handle new/optional fields (including `DueAtUtc` on `Create`/`Update`) explicitly and consistently; `UserId` is required on the entity and request DTOs once `0VP-T2-35` merges.
 - [ ] Time flows via `TimeProvider` / `nowUtc` — zero `DateTimeOffset.UtcNow` or `DateTime.Now` in `src/`.
+- [ ] Production constructors in `src/` validate required dependencies via `ArgumentNullException.ThrowIfNull(...)`, never fall back to `NullLogger<T>.Instance` or nullable DI defaults, and perform no synchronous file I/O.
 - [ ] Input validation uses DataAnnotations on DTOs (not manual `if` checks inside controller actions); internal fields (`UpdatedAtUtc`) stay out of `TodoItemDto`.
-- [ ] REST actions use `{id:guid}`, pass `CancellationToken`, declare `[ProducesResponseType]` for every status code, return `CreatedAtRoute` (201) / `NotFoundTodo(id)` (404) / RFC 9457 `ProblemDetails`, and never reference `UAI.ZeroVP.Data.InMemory`.
-- [ ] MCP tools (if touched) stay `[McpServerTool(..., ReadOnly = true)]` with `[Description]` on method and every parameter, return DTOs, and throw `McpException` containing the id on missing items.
-- [ ] `InMemoryTodoRepository` clones in and out, preserves the `TryGetValue` + `TryUpdate` loop and all-or-nothing batch semantics, keeps exactly **18** seeded items, and remains backward-compatible with older `todos.json` files.
+- [ ] REST actions use `{id:guid}`, pass `CancellationToken`, declare `[ProducesResponseType]` for every status code (including `500 ProblemDetails` on touched controllers), return `CreatedAtRoute` (201) / `NotFoundTodo(id)` (404) / RFC 9457 `ProblemDetails`, avoid `!await` in `if` and inline ternary `return await ... ? ... : ...`, never call `Assembly.GetExecutingAssembly()` or `Process.GetCurrentProcess()`, read the API version once (`Api:Version`, shared with OpenAPI) without returning a process id *(transitional `ProcessId` allowed until `0VP-T2-35` merges)*, and never reference `UAI.ZeroVP.Data.InMemory`.
+- [ ] MCP tools (if touched) stay `[McpServerTool(..., ReadOnly = true)]` with `[Description]` on method and every parameter, return DTOs, and throw `McpException` containing the id on missing items; `Program.cs` (if touched) gates `/mcp` behind `Mcp:Enabled`.
+- [ ] `ITodoRepository` / `InMemoryTodoRepository` (if touched) use `ValueTask`/`ValueTask<T>`, expose `GetAllAsync` / `GetByStatusAsync(TodoStatusFilter)` / `GetByUserIdAsync(string userId, TodoStatusFilter)` (no nullable multi-filter method, no `TodoQueryFilter`), use every accepted `CancellationToken`, document the `null` result of `GetByIdAsync`, use `StringComparer.Ordinal`, implement `IDisposable`, check storage directory writability at startup (`InitializeAsync`) without `Task.Delay` over `UnauthorizedAccessException`, persist write-through with inter-process locking when `StorageFilePath` is set, clone in and out, preserve the `TryGetValue` + `TryUpdate` loop and all-or-nothing batch semantics, keep **18** seeded items, and stay backward-compatible with older `todos.json`; `TodoStorageHostedService` uses 2-method `IHostedService`.
 - [ ] Public members carry complete English XML documentation (`/// <summary>`, `<param>`, `<response code>`, `<example>` where neighbouring properties have it); existing Czech comments were not overwritten.
 
 ### Pass 3 – Test Quality & Anti-Cheat
@@ -79,7 +80,9 @@ Verify every invariant that compiles cleanly even when violated:
 ### Pass 4 – Documentation & Hygiene
 - [ ] If a public REST or MCP contract changed, Czech `README.md` (*Endpointy* / *MCP Server*) and `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http` accurately match the actual routes, query/body parameter names, constraints and status codes.
 - [ ] Zero `#pragma warning disable`, `#nullable disable`, `!` null-forgiving suppressions or `NoWarn`.
-- [ ] Diff touches zero forbidden paths (`SOUL.md`, `skills/`, `.github/`, `.agents/`, `WORKLOG.md`, `todos.json`, `bin/`, `obj/`, `.vs/`, `.env`).
+- [ ] Project structure keeps `.cs` files in subdirectories rather than flat alongside `.csproj` (except `Program.cs`, and transitional `DTO`/`UnitTests` files until `0VP-T2-32` merges), and namespaces follow folders.
+- [ ] Diff touches zero forbidden paths (`SOUL.md`, `skills/`, `.github/`, `.agents/`, `.claude/`, `WORKLOG.md`, `todos.json`, `bin/`, `obj/`, `.vs/`, `.env`).
+- [ ] Refactoring triggers follow the *Transitional windows* table in `SOUL.md` §5: before the owning issue merges, a PR that only touches the file gets a `SUGGESTION`, not a `BLOCKING` finding.
 - [ ] On round 2, verify every `BLOCKING` finding from Round 1 is resolved and no regression was introduced.
 
 ## Owner Assignment Rules

@@ -51,7 +51,7 @@ You receive:
 ## Boundaries of the plan
 
 - Every path must be inside `src/`, `tests/`, `README.md` or `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`.
-- Never plan changes to `SOUL.md`, `skills/`, `.github/`, `.agents/` or `WORKLOG.md`.
+- Never plan changes to `SOUL.md`, `skills/`, `.github/`, `.agents/`, `.claude/` or `WORKLOG.md`.
 - A tier with no change is written as `none`, never omitted.
 - If the issue conflicts with `rules/dotnet-architecture.md` and does not explicitly override it,
   follow the rule and record the conflict under *Open questions* prefixed with `RULE_PRECEDENCE: ` so the PR can mention it.

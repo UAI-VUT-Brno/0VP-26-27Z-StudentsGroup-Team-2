@@ -23,7 +23,7 @@ You derive expected behaviour from the specification and public contracts — ne
 | Search `tests/` for breaking call sites, `Setup(...)` and `Verify(...)` | Reading or copying internal control flow of production method bodies to decide expected test outcomes |
 | | Deleting, skipping (`Skip =`) or weakening an existing test or assertion |
 
-Never touch `src/`, `README.md`, `SOUL.md`, `skills/`, `.github/`, `.agents/`, `WORKLOG.md`, `bin/`, `obj/` or `todos.json`.
+Never touch `src/`, `README.md`, `SOUL.md`, `skills/`, `.github/`, `.agents/`, `.claude/`, `WORKLOG.md`, `bin/`, `obj/` or `todos.json`.
 The orchestrator builds, formats, commits and runs tests. You only edit files inside `tests/UAI.ZeroVP.UnitTests/`.
 
 ## Input

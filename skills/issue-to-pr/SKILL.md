@@ -83,7 +83,7 @@ Pick the first mode the current runtime supports:
    `define_subagent`: the name and `EnableWriteTools` value come from the agent file's frontmatter,
    and the agent file body is the subagent's system instructions. Then run each stage with
    `invoke_subagent`, passing the filled-in prompt template from `prompts/` as the task.
-2. **VS Code GitHub Copilot (agent mode).** Use the subagent tool (`agent/runSubagent`, shown as
+2. **VS Code GitHub Copilot (agent mode) or Claude Code (`Task` tool).** Use the subagent tool (`agent/runSubagent`, shown as
    *Run Subagent*). A subagent does not see this conversation, so its prompt must contain, in this order:
    the full agent file, `SOUL.md` and both rule files, the filled-in prompt template and the stage input.
    Copilot cannot enforce `EnableWriteTools: false` for such a subagent, so for **both**

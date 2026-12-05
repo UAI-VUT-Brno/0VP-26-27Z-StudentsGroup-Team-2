@@ -42,7 +42,8 @@ Content-Type: application/json
 {
   "title": "Vyzkoušet docker build",
   "description": "Postavit image z vícefázového Dockerfile.",
-  "priority": "High"
+  "priority": "High",
+  "dueAtUtc": "2026-12-20T09:00:00Z"
 }
 
 ### Neplatný vstup – vrátí 400 s ValidationProblemDetails
@@ -94,6 +95,19 @@ Content-Type: application/json
   "description": "Spustit dvě instance se sdíleným svazkem.",
   "priority": "Normal",
   "isCompleted": false,
+  "dueAtUtc": "2026-12-22T09:00:00+01:00",
+  "userId": "jan.novak"
+}
+
+### Úplná aktualizace úkolu bez termínu – "dueAtUtc": null (nebo chybějící pole) termín smaže
+PUT {{UAI.ZeroVP.API_HostAddress}}/api/todos/{{todoId}}
+Content-Type: application/json
+
+{
+  "title": "Vyzkoušet docker compose",
+  "priority": "Normal",
+  "isCompleted": false,
+  "dueAtUtc": null,
   "userId": "jan.novak"
 }
 

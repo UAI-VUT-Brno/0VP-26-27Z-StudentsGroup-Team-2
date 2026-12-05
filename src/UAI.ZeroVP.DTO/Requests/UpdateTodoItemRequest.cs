@@ -35,6 +35,13 @@ public sealed record UpdateTodoItemRequest
     /// <example>true</example>
     public bool IsCompleted { get; init; }
 
+    /// <summary>
+    /// Optional due date. Any offset is accepted and stored as UTC; <c>null</c> (or a missing field)
+    /// clears an existing due date, because PUT is a full update.
+    /// </summary>
+    /// <example>2026-12-20T09:00:00Z</example>
+    public DateTimeOffset? DueAtUtc { get; init; }
+
     /// <summary>Volitelný identifikátor uživatele, kterému úkol patří, maximálně 200 znaků.</summary>
     /// <example>jan.novak</example>
     [StringLength(200, ErrorMessage = "Identifikátor uživatele smí mít nejvýše 200 znaků.")]

@@ -32,6 +32,12 @@ public sealed record CreateTodoItemRequest
     [EnumDataType(typeof(TodoPriority), ErrorMessage = "Neplatná hodnota priority.")]
     public TodoPriority Priority { get; init; } = TodoPriority.Normal;
 
+    /// <summary>
+    /// Optional due date. Any offset is accepted and stored as UTC; <c>null</c> means no due date.
+    /// </summary>
+    /// <example>2026-12-20T09:00:00Z</example>
+    public DateTimeOffset? DueAtUtc { get; init; }
+
     /// <summary>Volitelný identifikátor uživatele, kterému úkol patří, maximálně 200 znaků.</summary>
     /// <example>jan.novak</example>
     [StringLength(200, ErrorMessage = "Identifikátor uživatele smí mít nejvýše 200 znaků.")]

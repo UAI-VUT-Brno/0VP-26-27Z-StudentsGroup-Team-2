@@ -8,7 +8,14 @@ namespace UAI.ZeroVP.Data.Entities;
 /// Oproti <see cref="TodoItemDto"/> obsahuje i interní pole <see cref="UpdatedAtUtc"/>,
 /// které se ven z API nikdy neposílá.
 /// </summary>
-public sealed class TodoItem
+/// <remarks>
+/// A <c>record</c> with value equality. The default sort order (<see cref="CompareTo(TodoItem?)"/>)
+/// is <see cref="Priority"/> descending, then <see cref="CreatedAtUtc"/> ascending.
+/// C# forbids members named <c>Clone</c> in records (CS8859), so the typed copy is the
+/// <see cref="TodoItemExtensions.Clone(TodoItem)"/> extension method and <see cref="ICloneable"/>
+/// is implemented explicitly.
+/// </remarks>
+public record TodoItem : ICloneable, IComparable<TodoItem>
 {
     /// <summary>Jednoznačný identifikátor úkolu.</summary>
     public required Guid Id { get; init; }
@@ -41,21 +48,29 @@ public sealed class TodoItem
     public DateTimeOffset UpdatedAtUtc { get; set; }
 
     /// <summary>
-    /// Vytvoří hlubokou kopii entity. In-memory repozitář ji používá proto,
-    /// aby volající nemohl omylem změnit uložený stav mimo repozitář
-    /// (u databázového úložiště tuto roli plní mapování na řádky tabulky).
+    /// Returns a copy of the entity as <see cref="object"/>; same as <see cref="TodoItemExtensions.Clone(TodoItem)"/>.
     /// </summary>
-    public TodoItem Clone() => new()
+    object ICloneable.Clone() => this with { };
+
+    /// <summary>
+    /// Compares by the domain sort order: <see cref="Priority"/> descending, then <see cref="CreatedAtUtc"/> ascending.
+    /// A <c>null</c> item sorts before any non-null item (the .NET convention).
+    /// </summary>
+    /// <param name="other">The item to compare with, or <c>null</c>.</param>
+    /// <returns>A negative number if this item comes first, zero if both have the same position, otherwise a positive number.</returns>
+    public int CompareTo(TodoItem? other)
     {
-        Id = Id,
-        Title = Title,
-        Description = Description,
-        Priority = Priority,
-        IsCompleted = IsCompleted,
-        CreatedAtUtc = CreatedAtUtc,
-        CompletedAtUtc = CompletedAtUtc,
-        DueAtUtc = DueAtUtc,
-        UserId = UserId,
-        UpdatedAtUtc = UpdatedAtUtc
-    };
+        if (other is null)
+        {
+            return 1;
+        }
+
+        int byPriority = other.Priority.CompareTo(Priority);
+        if (byPriority != 0)
+        {
+            return byPriority;
+        }
+
+        return CreatedAtUtc.CompareTo(other.CreatedAtUtc);
+    }
 }

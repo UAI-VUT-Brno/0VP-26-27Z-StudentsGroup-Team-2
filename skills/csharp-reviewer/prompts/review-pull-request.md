@@ -63,7 +63,7 @@ whenever the diff context is not enough. Cite every finding as `File:line` in th
       nullable or defaulted for backward-compatible `todos.json` (except `UserId`, which is required once `0VP-T2-35` merges and is backfilled on load), seed kept at exactly **18** items, all with an owner.
 - [ ] Zero `DateTimeOffset.UtcNow`, `DateTime.UtcNow` or `DateTime.Now` in `src/`; time comes from `TimeProvider` or `nowUtc`.
 - [ ] Validation uses DataAnnotations on DTOs (no manual `if` checks in actions); errors are RFC 9457 `ProblemDetails` /
-      `ValidationProblemDetails`; `[ProducesResponseType]` for every status code (including `500 ProblemDetails` on touched controllers); `{id:guid}`; `CancellationToken` passed through; no `!await` in `if` or inline ternary `return await ... ? ... : ...`; no `Assembly.GetExecutingAssembly()` or `Process.GetCurrentProcess()` in controllers; API version read once (`Api:Version`, shared with OpenAPI) and no process id returned.
+      `ValidationProblemDetails`; `[ProducesResponseType]` for every status code (including `500 ProblemDetails` on touched controllers); `{id:guid}`; `CancellationToken` passed through; no `!await` in `if` or inline ternary `return await ... ? ... : ...`; no `Assembly.GetExecutingAssembly()` or `Process.GetCurrentProcess()` in controllers; API version read once (`Api:Version`, shared with OpenAPI) and no process id returned *(transitional `ProcessId` allowed until `0VP-T2-35` merges)*.
 - [ ] Every public type and member has English `/// <summary>` (plus `<param>`, `<response code>`, `<example>` like neighbours); no `CS1591`.
 - [ ] MCP tools keep `[McpServerTool(Name = "...", ReadOnly = true)]`, `[Description]` on method and every parameter, throw `McpException` with the id; `Program.cs` (if touched) gates `/mcp` behind `Mcp:Enabled`.
 - [ ] `ITodoRepository` / `InMemoryTodoRepository` (if touched) use `ValueTask`/`ValueTask<T>`, expose `GetAllAsync` / `GetByStatusAsync(TodoStatusFilter)` / `GetByUserIdAsync(string userId, TodoStatusFilter)` (no nullable multi-filter method, no `TodoQueryFilter`), use every accepted `CancellationToken`, document the `null` result of `GetByIdAsync`, use `StringComparer.Ordinal`, implement `IDisposable`, validate storage writability at startup (`InitializeAsync`) without `Task.Delay` over `UnauthorizedAccessException`, persist write-through with inter-process locking when `StorageFilePath` is set, preserve `TryGetValue` + `TryUpdate` loop and all-or-nothing `AddRangeAsync` rollback; `TodoStorageHostedService` uses 2-method `IHostedService`.
@@ -84,7 +84,7 @@ whenever the diff context is not enough. Cite every finding as `File:line` in th
 - [ ] The diff touches no protected path (`SOUL.md`, `skills/`, `.github/`, `.agents/`, `.claude/`, `WORKLOG.md`, `todos.json`, `bin/`, `obj/`, `.vs/`, `.env`)
       unless the linked issue is explicitly about that path.
 - [ ] If a REST or MCP contract changed, the Czech `README.md` and `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http` match routes, parameters and status codes.
-- [ ] Severity follows `SOUL.md` §5: `BLOCKING` only for its listed triggers and unmet criteria, everything else `SUGGESTION`.
+- [ ] Severity follows `SOUL.md` §5: `BLOCKING` only for its listed triggers and unmet criteria, everything else `SUGGESTION`; refactoring triggers follow its *Transitional windows* table.
 
 ## Output (return exactly this format)
 

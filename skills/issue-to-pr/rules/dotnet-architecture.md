@@ -79,7 +79,7 @@ The XML comments feed the OpenAPI document and Swagger UI.
 Follow `src/UAI.ZeroVP.API/Controllers/TodosController.cs`:
 
 - `[ApiController]`, `[Route("api/todos")]`, `[Produces("application/json")]`, `[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]`, `sealed` class.
-- Never inspect `Assembly.GetExecutingAssembly()` or `Process.GetCurrentProcess()` in controllers; read the API version once from configuration (`Api:Version`, default `"v1"`) and share it between the OpenAPI document and `/api/info`, compute `Uptime` via `TimeProvider` and `ApplicationRuntimeInfo`, and return no process id (`InstanceId` falls back to `Environment.MachineName`).
+- Never inspect `Assembly.GetExecutingAssembly()` or `Process.GetCurrentProcess()` in controllers; read the API version once from configuration (`Api:Version`, default `"v1"`) and share it between the OpenAPI document and `/api/info`, compute `Uptime` via `TimeProvider` and `ApplicationRuntimeInfo`, and return no process id (`InstanceId` falls back to `Environment.MachineName`) *(transitional `ProcessId` allowed until `0VP-T2-35` merges)*.
 - Route ids use the constraint `{id:guid}`.
 - Each action declares every status it can return with `[ProducesResponseType]`.
 - Accept `CancellationToken cancellationToken` as the last parameter and pass it to the repository.

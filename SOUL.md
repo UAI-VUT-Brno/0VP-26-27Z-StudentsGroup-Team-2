@@ -48,7 +48,7 @@ UAI.ZeroVP.DTO  <--  UAI.ZeroVP.Data  <--  UAI.ZeroVP.API  <--  UAI.ZeroVP.UnitT
 ### Hard Architectural Prohibitions
 
 - **No reverse or circular `ProjectReference`s** (e.g., `DTO` referencing anything, or `Data` referencing `API`).
-- **No flat `.cs` files beside `.csproj`:** Keep `.cs` files in subdirectories (`Requests/`, `Responses/`, `Enums/`, `Controllers/`, `Data/`, `Mapping/`, `Mcp/`, `Middleware/`, `Fixtures/`); only `Program.cs` lives in the project root beside `.csproj`. Namespaces follow folders (e.g. `UAI.ZeroVP.DTO.Requests`, `UAI.ZeroVP.UnitTests.Controllers`) *(transitional root layout and flat namespaces in `DTO`/`UnitTests` allowed only until `0VP-T2-32` merges)*.
+- **No flat `.cs` files beside `.csproj`:** Keep `.cs` files in subdirectories per project: `DTO` → `Requests/`, `Responses/`, `Enums/`; `Data` → `Entities/`, `Abstractions/`, `InMemory/`, `DependencyInjection/`; `API` → `Runtime/`, `Controllers/`, `Mapping/`, `Mcp/`, `Middleware/`; `UnitTests` → `Controllers/`, `Data/`, `Mapping/`, `Mcp/`, `Middleware/`, `Fixtures/`. Only `Program.cs` lives in the project root beside `.csproj`. Namespaces follow folders (e.g. `UAI.ZeroVP.DTO.Requests`, `UAI.ZeroVP.UnitTests.Controllers`) *(transitional root layout and flat namespaces in `DTO`/`UnitTests` allowed only until `0VP-T2-32` merges)*.
 - **No new `.csproj` projects or NuGet packages** unless the GitHub issue explicitly requests them.
 - **No `using UAI.ZeroVP.Data.InMemory`** in controllers or `TodoMcpTools`; access data exclusively through `ITodoRepository`.
 - **Singleton repository lifecycle:** `InMemoryTodoRepository` holds in-memory state and must remain registered as a singleton (`AddInMemoryTodoData`).
@@ -132,5 +132,14 @@ Adding or changing a property on `TodoItem` compiles cleanly even when steps are
 | ----- | ----- | ----- |
 | `BLOCKING` | Prevents `APPROVED`; emits `Verdict: CHANGES_REQUESTED` | Unmet or partially met acceptance criterion; layering violation (`DTO <- Data <- API` or `InMemory` leakage); flat `.cs` files beside `.csproj` in new/refactored layout; `Assembly.GetExecutingAssembly()` or `Process.GetCurrentProcess()` in controllers; `NullLogger<T>.Instance` fallback, unvalidated null DI args, or sync I/O in production constructors; `TodoItem` left `sealed class` when touched or missing `Clone()`/`TodoMapper` handling; `Task.FromResult`, nullable-filter `GetAllAsync`, or `Task.Delay` over `UnauthorizedAccessException` in touched repository code; `!await` in `if` or inline ternary `return await ... ? ... : ...` in touched actions; un-gated `/mcp` in Production when `Program.cs` is touched; `DateTimeOffset.UtcNow`/`DateTime.Now` in `src/`; manual controller validation instead of DataAnnotations; missing `[ProducesResponseType]` (including `500` on touched controllers) / RFC 9457 / `CS1591` XML docs; MCP `ReadOnly = true` or 18-item seed violation; missing validation test, non-`Strict` mock, tautological assertion, or deleted/skipped/weakened test; inaccurate `README.md` or `.http` contract; missing UTF-8 BOM on `.cs`; whitespace errors; diagnostic suppression (`#pragma`, `#nullable`, `!`, `NoWarn`); or edits to protected paths |
 | `SUGGESTION` | Informational only; never blocks approval | Optional readability, variable naming, or minor refactoring notes that do not violate issue requirements or `SOUL.md` |
+
+**Transitional windows.** Each refactoring trigger above becomes `BLOCKING` in the PR of the issue that owns it and in every PR after that issue merges. Before then, a PR that only touches the affected file reports it as `SUGGESTION` and does not have to do the refactoring:
+
+| Owning issue | Triggers |
+| ----- | ----- |
+| `0VP-T2-32` | Flat `.cs` files beside `.csproj` and namespaces that do not follow folders in `DTO` / `UnitTests` |
+| `0VP-T2-33` | `TodoItem` left `sealed class` (not a `record : ICloneable, IComparable<TodoItem>`) |
+| `0VP-T2-34` | `Task.FromResult`, nullable-filter `GetAllAsync`, `Task.Delay` over `UnauthorizedAccessException`, sync I/O in the repository constructor, `IHostedLifecycleService` |
+| `0VP-T2-35` | Missing `500` / readable async branching in controllers, `Assembly` / `Process` inspection, `ProcessId`, nullable `IConfiguration?`, optional `UserId`, un-gated `/mcp` |
 
 A review emits `Verdict: APPROVED` if and only if **`Blocking count == 0`**.

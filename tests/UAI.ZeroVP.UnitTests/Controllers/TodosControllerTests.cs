@@ -6,9 +6,11 @@ using Moq;
 using UAI.ZeroVP.API.Controllers;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
-using UAI.ZeroVP.DTO;
+using UAI.ZeroVP.DTO.Enums;
+using UAI.ZeroVP.DTO.Requests;
+using UAI.ZeroVP.DTO.Responses;
 
-namespace UAI.ZeroVP.UnitTests;
+namespace UAI.ZeroVP.UnitTests.Controllers;
 
 /// <summary>
 /// Testy REST kontroleru úkolů v izolaci – repozitář se podvrhuje přes

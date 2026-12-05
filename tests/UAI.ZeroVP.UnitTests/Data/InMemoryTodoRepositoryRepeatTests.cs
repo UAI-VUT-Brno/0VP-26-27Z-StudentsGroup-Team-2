@@ -1,8 +1,8 @@
 ﻿using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
-using UAI.ZeroVP.DTO;
+using UAI.ZeroVP.DTO.Enums;
 
-namespace UAI.ZeroVP.UnitTests;
+namespace UAI.ZeroVP.UnitTests.Data;
 
 /// <summary>
 /// Tests for batch storing (<see cref="InMemoryTodoRepository.AddRangeAsync"/>) and the

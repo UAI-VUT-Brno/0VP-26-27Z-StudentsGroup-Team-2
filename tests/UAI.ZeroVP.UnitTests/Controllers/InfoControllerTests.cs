@@ -6,10 +6,10 @@ using Moq;
 using System.Diagnostics;
 using UAI.ZeroVP.API.Controllers;
 using UAI.ZeroVP.Data.Abstractions;
-using UAI.ZeroVP.DTO;
+using UAI.ZeroVP.DTO.Responses;
 using Xunit;
 
-namespace UAI.ZeroVP.API.Tests.Controllers;
+namespace UAI.ZeroVP.UnitTests.Controllers;
 
 public class InfoControllerTests
 {

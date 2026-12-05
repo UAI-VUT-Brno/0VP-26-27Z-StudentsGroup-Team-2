@@ -1,4 +1,5 @@
-﻿using UAI.ZeroVP.DTO;
+﻿using UAI.ZeroVP.DTO.Enums;
+using UAI.ZeroVP.DTO.Responses;
 
 namespace UAI.ZeroVP.Data.Entities;
 

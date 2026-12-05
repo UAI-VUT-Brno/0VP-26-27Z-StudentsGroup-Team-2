@@ -2,9 +2,10 @@
 using ModelContextProtocol.Protocol;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
+using UAI.ZeroVP.UnitTests.Fixtures;
 using Xunit;
 
-namespace UAI.ZeroVP.UnitTests;
+namespace UAI.ZeroVP.UnitTests.Mcp;
 
 /// <summary>
 /// Lifecycle tests for <see cref="McpTestFixture"/> itself.

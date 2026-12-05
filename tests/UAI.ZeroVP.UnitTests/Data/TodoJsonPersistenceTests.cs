@@ -7,9 +7,9 @@ using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.DependencyInjection;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
-using UAI.ZeroVP.DTO;
+using UAI.ZeroVP.DTO.Enums;
 
-namespace UAI.ZeroVP.UnitTests;
+namespace UAI.ZeroVP.UnitTests.Data;
 
 /// <summary>
 /// Tests for the JSON file persistence of <see cref="InMemoryTodoRepository"/>

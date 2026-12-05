@@ -1,4 +1,4 @@
-﻿namespace UAI.ZeroVP.DTO;
+﻿namespace UAI.ZeroVP.DTO.Responses;
 
 /// <summary>
 /// Informace o běžící instanci API.

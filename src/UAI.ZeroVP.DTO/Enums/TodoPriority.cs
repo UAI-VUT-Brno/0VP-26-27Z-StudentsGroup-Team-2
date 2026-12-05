@@ -1,4 +1,4 @@
-﻿namespace UAI.ZeroVP.DTO;
+﻿namespace UAI.ZeroVP.DTO.Enums;
 
 /// <summary>
 /// Priorita úkolu. Sdílený výčet – používá ho jak API kontrakt, tak datová vrstva.

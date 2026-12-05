@@ -7,7 +7,7 @@ using Microsoft.Extensions.Hosting;
 using ModelContextProtocol.Client;
 using UAI.ZeroVP.Data.InMemory;
 
-namespace UAI.ZeroVP.UnitTests;
+namespace UAI.ZeroVP.UnitTests.Fixtures;
 
 /// <summary>
 /// Shared test fixture starting the ASP.NET Core API on a dynamic Kestrel port

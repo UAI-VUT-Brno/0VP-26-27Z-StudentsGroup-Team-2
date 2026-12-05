@@ -1,8 +1,9 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using UAI.ZeroVP.API.Mapping;
-using UAI.ZeroVP.DTO;
+using UAI.ZeroVP.DTO.Enums;
+using UAI.ZeroVP.DTO.Requests;
 
-namespace UAI.ZeroVP.UnitTests;
+namespace UAI.ZeroVP.UnitTests.Mapping;
 
 /// <summary>
 /// Testy týdenní řady úkolů – výpočet termínů v <c>ToEntities</c>,

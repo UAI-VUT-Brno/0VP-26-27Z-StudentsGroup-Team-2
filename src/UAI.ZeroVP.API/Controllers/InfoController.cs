@@ -2,7 +2,7 @@
 using System.Reflection;
 using Microsoft.AspNetCore.Mvc;
 using UAI.ZeroVP.Data.Abstractions;
-using UAI.ZeroVP.DTO;
+using UAI.ZeroVP.DTO.Responses;
 
 namespace UAI.ZeroVP.API.Controllers;
 

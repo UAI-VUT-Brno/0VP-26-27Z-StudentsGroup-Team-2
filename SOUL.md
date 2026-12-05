@@ -139,7 +139,7 @@ Adding or changing a property on `TodoItem` compiles cleanly even when steps are
 | ----- | ----- |
 | `0VP-T2-32` | Flat `.cs` files beside `.csproj` and namespaces that do not follow folders in `DTO` / `UnitTests` |
 | `0VP-T2-33` | `TodoItem` left `sealed class` (not a `record : ICloneable, IComparable<TodoItem>`) |
-| `0VP-T2-34` | `Task.FromResult`, nullable-filter `GetAllAsync`, `Task.Delay` over `UnauthorizedAccessException`, sync I/O in the repository constructor, `IHostedLifecycleService` |
-| `0VP-T2-35` | Missing `500` / readable async branching in controllers, `Assembly` / `Process` inspection, `ProcessId`, nullable `IConfiguration?`, optional `UserId`, un-gated `/mcp` |
+| `0VP-T2-34` | `Task.FromResult`, nullable-filter `GetAllAsync`, `Task.Delay` over `UnauthorizedAccessException`, sync I/O in the repository constructor, `IHostedLifecycleService`, `NullLogger<T>.Instance` fallback or unvalidated null DI args in `InMemoryTodoRepository` / `AddInMemoryTodoData` |
+| `0VP-T2-35` | `NullLogger<T>.Instance` fallback or unvalidated null DI args (`ThrowIfNull`) in controller constructors, missing `500` / readable async branching in controllers, `Assembly` / `Process` inspection, `ProcessId`, nullable `IConfiguration?`, optional `UserId`, un-gated `/mcp` |
 
 A review emits `Verdict: APPROVED` if and only if **`Blocking count == 0`**.

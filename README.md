@@ -99,13 +99,24 @@ umí **trvale ukládat do JSON souboru**, takže úkoly přežijí restart aplik
   ```
   V kontejneru se cesta přepisuje proměnnou prostředí `Todo__StorageFilePath=/app/data/todos.json`.
   Když je `StorageFilePath` nastavené na `null` (např. v testech), repozitář pracuje jen v paměti.
-* **Uložení při vypnutí:** `TodoStorageHostedService` (`IHostedLifecycleService`) uloží úkoly při korektním
-  vypnutí (fáze `StoppedAsync`). Nejdřív zapíše dočasný soubor (`.tmp`) a ten pak přejmenuje, takže
-  soubor nikdy nezůstane rozepsaný. Na Windows se přejmenování při zamčeném souboru zkusí znovu.
-* **Načtení při startu:**
+* **Start** (`TodoStorageHostedService.StartAsync` → `InitializeAsync`, ještě před prvním požadavkem):
+  * Nejdřív se ověří, že do adresáře se souborem jde zapisovat. Když ne (např. špatná práva svazku),
+    aplikace vůbec nenastartuje a chybu zapíše do logu.
   * Platný soubor → načtou se z něj uložené úkoly. Ukázková data se nepřidávají.
-  * Soubor chybí → začíná se načisto a vloží se 18 ukázkových úkolů (pokud `SeedSampleData: true`).
-  * Poškozený soubor (neplatný JSON) → aplikace nespadne. Chybu zapíše do logu a nastartuje s výchozími daty.
+  * Soubor chybí → začíná se načisto, vloží se 18 ukázkových úkolů (pokud `SeedSampleData: true`)
+    a hned se zapíše výchozí soubor.
+  * Poškozený soubor (neplatný JSON) → aplikace nespadne. Chybu zapíše do logu, začne s výchozími daty
+    a poškozený soubor jimi přepíše.
+* **Okamžitý zápis (write-through):** každá změna (`POST`, `PUT`, `DELETE`, `complete`, `repeat`) se zapíše
+  do souboru ještě před odpovědí. Nejdřív se zapíše dočasný soubor `todos.json.tmp` a ten pak nahradí
+  původní, takže soubor nikdy nezůstane rozepsaný. Data se tak neztratí ani při tvrdém ukončení procesu
+  (`kill -9`, pád kontejneru).
+* **Více instancí nad jedním souborem** (`api-1` a `api-2` v Docker Compose): každá operace si vezme
+  zámek `todos.json.lock` (soubor otevřený výhradně, `FileShare.None`), načte aktuální stav souboru
+  a teprve pak čte nebo zapisuje. Instance proto vidí změny té druhé hned a nepřepisují si je.
+  Když zámek drží druhá instance, operace chvíli počká (nejvýš 10 s).
+* **Vypnutí:** `TodoStorageHostedService.StopAsync` zapíše jen úkoly, které se nepodařilo uložit za běhu
+  (např. když někdo soubor za běhu smazal). Běžně je vše uložené a soubor se nepřepisuje.
 
 ## Spuštění
 

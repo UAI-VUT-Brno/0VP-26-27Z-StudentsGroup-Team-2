@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -7,9 +7,10 @@ using UAI.ZeroVP.API.Mapping;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
-using UAI.ZeroVP.DTO;
+using UAI.ZeroVP.DTO.Requests;
+using UAI.ZeroVP.DTO.Responses;
 
-namespace UAI.ZeroVP.UnitTests;
+namespace UAI.ZeroVP.UnitTests.Mapping;
 
 /// <summary>
 /// Testy identifikace uživatele u úkolů (<c>UserId</c>) a filtru „Moje úkoly“:

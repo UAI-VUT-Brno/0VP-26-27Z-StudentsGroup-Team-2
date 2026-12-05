@@ -2,10 +2,11 @@
 using System.Text.Json.Serialization;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
-using UAI.ZeroVP.DTO;
+using UAI.ZeroVP.DTO.Responses;
+using UAI.ZeroVP.UnitTests.Fixtures;
 using Xunit;
 
-namespace UAI.ZeroVP.UnitTests;
+namespace UAI.ZeroVP.UnitTests.Mcp;
 
 /// <summary>
 /// End-to-end integration tests verifying MCP protocol compliance against the running API.

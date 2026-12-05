@@ -1,8 +1,10 @@
 ﻿using UAI.ZeroVP.API.Mapping;
 using UAI.ZeroVP.Data.Entities;
-using UAI.ZeroVP.DTO;
+using UAI.ZeroVP.DTO.Enums;
+using UAI.ZeroVP.DTO.Requests;
+using UAI.ZeroVP.DTO.Responses;
 
-namespace UAI.ZeroVP.UnitTests;
+namespace UAI.ZeroVP.UnitTests.Mapping;
 
 /// <summary>
 /// Testy mapování mezi entitou a DTO – <see cref="TodoMapper"/> se testuje přímo

@@ -1,8 +1,8 @@
 ﻿using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
-using UAI.ZeroVP.DTO;
+using UAI.ZeroVP.DTO.Enums;
 
-namespace UAI.ZeroVP.UnitTests;
+namespace UAI.ZeroVP.UnitTests.Data;
 
 /// <summary>
 /// Testy paměťového úložiště úkolů – testuje se přímo <see cref="InMemoryTodoRepository"/>,

@@ -1,5 +1,6 @@
 ﻿using UAI.ZeroVP.Data.Entities;
-using UAI.ZeroVP.DTO;
+using UAI.ZeroVP.DTO.Requests;
+using UAI.ZeroVP.DTO.Responses;
 
 namespace UAI.ZeroVP.API.Mapping;
 

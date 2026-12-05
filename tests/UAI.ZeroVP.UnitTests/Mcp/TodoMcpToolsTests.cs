@@ -1,11 +1,11 @@
-using ModelContextProtocol;
+﻿using ModelContextProtocol;
 using Moq;
 using UAI.ZeroVP.API.Mcp;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
-using UAI.ZeroVP.DTO;
+using UAI.ZeroVP.DTO.Enums;
 
-namespace UAI.ZeroVP.UnitTests;
+namespace UAI.ZeroVP.UnitTests.Mcp;
 
 /// <summary>
 /// Tests of the MCP tools called directly (without the MCP protocol) – the repository is

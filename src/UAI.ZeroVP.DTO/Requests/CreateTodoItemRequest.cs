@@ -1,6 +1,7 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
+using UAI.ZeroVP.DTO.Enums;
 
-namespace UAI.ZeroVP.DTO;
+namespace UAI.ZeroVP.DTO.Requests;
 
 /// <summary>
 /// Vstup pro vytvoření nového úkolu (HTTP POST /api/todos).

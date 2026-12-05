@@ -53,7 +53,7 @@ UAI.ZeroVP.DTO  <--  UAI.ZeroVP.Data  <--  UAI.ZeroVP.API  <--  UAI.ZeroVP.UnitT
 - **No `using UAI.ZeroVP.Data.InMemory`** in controllers or `TodoMcpTools`; access data exclusively through `ITodoRepository`.
 - **Singleton repository lifecycle:** `InMemoryTodoRepository` holds in-memory state and must remain registered as a singleton (`AddInMemoryTodoData`).
 - **Fail-fast constructors & DI:** Production constructors in `src/` must validate all required dependencies with `ArgumentNullException.ThrowIfNull(...)` and must never fall back to `NullLogger<T>.Instance` or nullable DI defaults; `AddInMemoryTodoData` resolves `TimeProvider` and `ILogger<InMemoryTodoRepository>` via `GetRequiredService<T>()`.
-- **Focused constructor injection:** Keep injected services on `TodosController` (`ITodoRepository`, `TimeProvider`, `ILogger<TodosController>`), `InfoController` (`ITodoRepository`, `IHostEnvironment`, `TimeProvider`, `ApplicationRuntimeInfo`, `IConfiguration` — non-nullable), and `TodoMcpTools` (`ITodoRepository`) unless an issue requires an additional dependency.
+- **Focused constructor injection:** Keep injected services on `TodosController` (`ITodoRepository`, `TimeProvider`, `ILogger<TodosController>`), `InfoController` (`ITodoRepository`, `IHostEnvironment`, `TimeProvider`, `ApplicationRuntimeInfo`, `IConfiguration` — non-nullable; transitional `IConfiguration?` allowed until `0VP-T2-35` merges), and `TodoMcpTools` (`ITodoRepository`) unless an issue requires an additional dependency.
 
 ---
 

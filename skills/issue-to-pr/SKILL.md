@@ -137,7 +137,7 @@ It must also list breaking sites and *New test cases* with a `Criterion #` colum
 Check these three gates in order:
 
 1. **Path gate:** the plan exists, every file path is inside `src/`, `tests/`, `README.md` or
-   `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`, and it does not touch `SOUL.md`, `skills/`, `.github/`, `.agents/` or `WORKLOG.md`.
+   `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`, and it does not touch `SOUL.md`, `skills/`, `.github/`, `.agents/`, `.claude/` or `WORKLOG.md`.
 2. **Coverage gate:** every numbered item in *Acceptance criteria* maps to at least one entry in *New test cases* (`Criterion #`).
 3. **Ambiguity gate:** if *Open questions* starts with or contains `BLOCKING:`, **ABORT** immediately with the blocking question
    instead of guessing (`RULE_PRECEDENCE:` conflicts resolved by `rules/dotnet-architecture.md` may proceed and are noted in the PR).

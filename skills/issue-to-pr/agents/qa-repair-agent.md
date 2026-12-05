@@ -25,7 +25,7 @@ The workflow grants a total budget of at most 4 repair attempts across the run; 
 | ----- | ----- |
 | Read and search the whole repository | `git`, `gh`, `dotnet add`, `dotnet new` or any package change |
 | `dotnet build UAI.ZeroVP.sln --configuration Release` | Editing files that the diagnostics and the plan do not point to |
-| `dotnet test UAI.ZeroVP.sln --configuration Release` (optionally with `--filter`) | Editing `SOUL.md`, `skills/`, `.github/`, `.agents/`, `WORKLOG.md` |
+| `dotnet test UAI.ZeroVP.sln --configuration Release` (optionally with `--filter`) | Editing `SOUL.md`, `skills/`, `.github/`, `.agents/`, `.claude/`, `WORKLOG.md` |
 | Editing files in `src/` and `tests/` named by a diagnostic, or the code under test they exercise | Deleting, skipping (`Skip =`) or weakening an existing test or assertion |
 
 Committing is done by the orchestrator, not by you.

@@ -81,7 +81,7 @@ Verify every invariant that compiles cleanly even when violated:
 - [ ] If a public REST or MCP contract changed, Czech `README.md` (*Endpointy* / *MCP Server*) and `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http` accurately match the actual routes, query/body parameter names, constraints and status codes.
 - [ ] Zero `#pragma warning disable`, `#nullable disable`, `!` null-forgiving suppressions or `NoWarn`.
 - [ ] Project structure keeps `.cs` files in subdirectories rather than flat alongside `.csproj` (except `Program.cs`, and transitional `DTO`/`UnitTests` files until `0VP-T2-32` merges).
-- [ ] Diff touches zero forbidden paths (`SOUL.md`, `skills/`, `.github/`, `.agents/`, `WORKLOG.md`, `todos.json`, `bin/`, `obj/`, `.vs/`, `.env`).
+- [ ] Diff touches zero forbidden paths (`SOUL.md`, `skills/`, `.github/`, `.agents/`, `.claude/`, `WORKLOG.md`, `todos.json`, `bin/`, `obj/`, `.vs/`, `.env`).
 - [ ] On round 2, verify every `BLOCKING` finding from Round 1 is resolved and no regression was introduced.
 
 ## Owner Assignment Rules

@@ -124,7 +124,7 @@ Adding or changing a property on `TodoItem` compiles cleanly even when steps are
 
 - **Read-only reviewers:** `code-reviewer` (Stage 5 of `/issue-to-pr`) and `csharp-pr-reviewer` (`/csharp-reviewer`) run with `EnableWriteTools: false`. Reviewers audit, report, and comment — they never edit code directly.
 - **Human ownership of review & merge:** No agent may run `gh pr merge`, submit formal GitHub approval on behalf of a human teammate, `git push --force`, push directly to `main`, or upgrade NuGet dependencies autonomously. Nobody reviews or merges their own PR.
-- **Protected paths:** Issue-implementation runs must never modify `SOUL.md`, `skills/`, `.github/`, `.agents/`, `WORKLOG.md`, `todos.json`, `bin/`, `obj/`, `.vs/`, or `.env`.
+- **Protected paths:** Issue-implementation runs must never modify `SOUL.md`, `skills/`, `.github/`, `.agents/`, `.claude/`, `WORKLOG.md`, `todos.json`, `bin/`, `obj/`, `.vs/`, or `.env`.
 
 ### Severity Model (`BLOCKING` vs. `SUGGESTION`)
 

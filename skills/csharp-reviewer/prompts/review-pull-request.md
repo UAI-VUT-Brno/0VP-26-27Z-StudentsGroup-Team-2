@@ -81,7 +81,7 @@ whenever the diff context is not enough. Cite every finding as `File:line` in th
 
 ### Dimension 4 – Review Boundaries & Documentation
 
-- [ ] The diff touches no protected path (`SOUL.md`, `skills/`, `.github/`, `.agents/`, `WORKLOG.md`, `todos.json`, `bin/`, `obj/`, `.vs/`, `.env`)
+- [ ] The diff touches no protected path (`SOUL.md`, `skills/`, `.github/`, `.agents/`, `.claude/`, `WORKLOG.md`, `todos.json`, `bin/`, `obj/`, `.vs/`, `.env`)
       unless the linked issue is explicitly about that path.
 - [ ] If a REST or MCP contract changed, the Czech `README.md` and `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http` match routes, parameters and status codes.
 - [ ] Severity follows `SOUL.md` §5: `BLOCKING` only for its listed triggers and unmet criteria, everything else `SUGGESTION`.

@@ -36,10 +36,19 @@ skills/
 └─ issue-to-pr/                     workflow /issue-to-pr (SKILL.md, agents/, prompts/, rules/, scripts/)
 src/
 ├─ UAI.ZeroVP.DTO/                  kontrakt API (DTO, výčet TodoPriority)
+│  ├─ Requests/                     vstupní DTO (Create/Update/RepeatTodoItemRequest)
+│  ├─ Responses/                    výstupní DTO (TodoItemDto, InstanceInfoDto)
+│  └─ Enums/                        výčet TodoPriority
 ├─ UAI.ZeroVP.Data/                 entita, ITodoRepository, paměťové úložiště + JSON perzistence
 └─ UAI.ZeroVP.API/                  kontrolery, mapování, middleware, MCP nástroje, Program.cs
 tests/
 ├─ UAI.ZeroVP.UnitTests/            xUnit + Moq – unit a integrační testy (174 testů)
+│  ├─ Controllers/                  testy kontrolerů
+│  ├─ Data/                         repozitář a JSON perzistence
+│  ├─ Mapping/                      TodoMapper, validace DTO, úkoly uživatele
+│  ├─ Mcp/                          MCP nástroje a integrační testy /mcp
+│  ├─ Middleware/                   ResponseTimeMiddleware
+│  └─ Fixtures/                     sdílený McpTestFixture
 └─ load-tests/                      zátěžové testy k6
 docs/
 ├─ mcp.md                           dokumentace MCP serveru

@@ -225,6 +225,6 @@ The MCP server is covered by the regular test suite (`dotnet test UAI.ZeroVP.sln
 
 | File | What it verifies |
 |---|---|
-| [`TodoMcpToolsTests.cs`](../tests/UAI.ZeroVP.UnitTests/TodoMcpToolsTests.cs) | Tool logic against a mocked `ITodoRepository` (filters, mapping, `McpException` for an unknown ID). |
-| [`McpServerIntegrationTests.cs`](../tests/UAI.ZeroVP.UnitTests/McpServerIntegrationTests.cs) | The real `/mcp` endpoint through an MCP client: tool discovery, published input schemas, `readOnlyHint`, tool calls and `isError` results. |
-| [`McpTestFixture.cs`](../tests/UAI.ZeroVP.UnitTests/McpTestFixture.cs), [`McpTestFixtureTests.cs`](../tests/UAI.ZeroVP.UnitTests/McpTestFixtureTests.cs) | A single shared in-process test host for all MCP integration tests. |
+| [`TodoMcpToolsTests.cs`](../tests/UAI.ZeroVP.UnitTests/Mcp/TodoMcpToolsTests.cs) | Tool logic against a mocked `ITodoRepository` (filters, mapping, `McpException` for an unknown ID). |
+| [`McpServerIntegrationTests.cs`](../tests/UAI.ZeroVP.UnitTests/Mcp/McpServerIntegrationTests.cs) | The real `/mcp` endpoint through an MCP client: tool discovery, published input schemas, `readOnlyHint`, tool calls and `isError` results. |
+| [`McpTestFixture.cs`](../tests/UAI.ZeroVP.UnitTests/Fixtures/McpTestFixture.cs), [`McpTestFixtureTests.cs`](../tests/UAI.ZeroVP.UnitTests/Mcp/McpTestFixtureTests.cs) | A single shared in-process test host for all MCP integration tests. |

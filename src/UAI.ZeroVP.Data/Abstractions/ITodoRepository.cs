@@ -3,23 +3,45 @@
 namespace UAI.ZeroVP.Data.Abstractions;
 
 /// <summary>
-/// Kontrakt úložiště úkolů.
-/// Metody jsou asynchronní záměrně: dnes za rozhraním stojí paměť,
-/// zítra může stát databáze v jiném kontejneru a API se nemusí měnit.
+/// Contract of the task storage.
+/// The methods return <see cref="ValueTask"/>: the in-memory implementation often completes
+/// synchronously without allocating a <see cref="Task"/>, while a database or file-backed
+/// implementation can still complete asynchronously without changing the API.
+/// Every listing is sorted by priority (highest first) and then by creation time.
 /// </summary>
 public interface ITodoRepository
 {
-    /// <summary>Vrátí všechny úkoly, volitelně filtrované podle stavu dokončení a uživatele.</summary>
-    /// <param name="isCompleted">Filtr na dokončenost; <c>null</c> = bez filtru.</param>
-    /// <param name="userId">Filtr na uživatele (porovnává se oříznutá hodnota); <c>null</c> nebo prázdný řetězec = úkoly všech uživatelů.</param>
-    /// <param name="cancellationToken">Token pro zrušení operace.</param>
-    Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default);
+    /// <summary>Returns all tasks of all users.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>All tasks; an empty list when there are none.</returns>
+    ValueTask<IReadOnlyList<TodoItem>> GetAllAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Vrátí úkol podle identifikátoru, nebo <c>null</c> pokud neexistuje.</summary>
-    Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    /// <summary>Returns the tasks of all users with the given completion status.</summary>
+    /// <param name="status">Completion status to filter by; <see cref="TodoStatusFilter.All"/> returns every task.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The matching tasks; an empty list when there are none.</returns>
+    ValueTask<IReadOnlyList<TodoItem>> GetByStatusAsync(TodoStatusFilter status, CancellationToken cancellationToken = default);
 
-    /// <summary>Uloží nový úkol a vrátí jeho výslednou podobu včetně přiděleného <c>Id</c>.</summary>
-    Task<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default);
+    /// <summary>Returns the tasks of one user with the given completion status ("My tasks").</summary>
+    /// <param name="userId">Identifier of the user; compared exactly (ordinal, case-sensitive).</param>
+    /// <param name="status">Completion status to filter by; <see cref="TodoStatusFilter.All"/> returns every task of the user.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The matching tasks; an empty list when the user has none.</returns>
+    /// <exception cref="ArgumentException"><paramref name="userId"/> is <c>null</c>, empty or whitespace.</exception>
+    ValueTask<IReadOnlyList<TodoItem>> GetByUserIdAsync(string userId, TodoStatusFilter status, CancellationToken cancellationToken = default);
+
+    /// <summary>Returns one task by its identifier.</summary>
+    /// <param name="id">Identifier of the task.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The task, or <c>null</c> when no task has this id.</returns>
+    ValueTask<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>Stores a new task.</summary>
+    /// <param name="item">Task to store.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The stored task.</returns>
+    /// <exception cref="InvalidOperationException">A task with the same id already exists.</exception>
+    ValueTask<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Stores several new tasks at once (e.g. weekly repetitions) and returns them in the input order.
@@ -27,14 +49,23 @@ public interface ITodoRepository
     /// </summary>
     /// <param name="items">Tasks to store.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IReadOnlyList<TodoItem>> AddRangeAsync(IReadOnlyCollection<TodoItem> items, CancellationToken cancellationToken = default);
+    /// <returns>The stored tasks in the input order.</returns>
+    ValueTask<IReadOnlyList<TodoItem>> AddRangeAsync(IReadOnlyCollection<TodoItem> items, CancellationToken cancellationToken = default);
 
-    /// <summary>Přepíše existující úkol. Vrací <c>false</c>, pokud záznam neexistuje.</summary>
-    Task<bool> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default);
+    /// <summary>Replaces an existing task.</summary>
+    /// <param name="item">New state of the task; its id selects the task to replace.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> when the task was replaced; <c>false</c> when no task has this id.</returns>
+    ValueTask<bool> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default);
 
-    /// <summary>Smaže úkol. Vrací <c>false</c>, pokud záznam neexistuje.</summary>
-    Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default);
+    /// <summary>Deletes a task.</summary>
+    /// <param name="id">Identifier of the task.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> when the task was deleted; <c>false</c> when no task has this id.</returns>
+    ValueTask<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default);
 
-    /// <summary>Počet úkolů v úložišti – využívá ho diagnostický endpoint.</summary>
-    Task<int> CountAsync(CancellationToken cancellationToken = default);
+    /// <summary>Returns the number of stored tasks (used by the diagnostic endpoint).</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Number of tasks.</returns>
+    ValueTask<int> CountAsync(CancellationToken cancellationToken = default);
 }

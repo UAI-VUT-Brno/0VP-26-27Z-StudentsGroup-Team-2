@@ -1,4 +1,6 @@
-﻿using UAI.ZeroVP.Data.Entities;
+﻿using Microsoft.Extensions.Logging.Abstractions;
+using UAI.ZeroVP.Data.Abstractions;
+using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.DTO.Enums;
 
@@ -11,15 +13,26 @@ namespace UAI.ZeroVP.UnitTests.Data;
 /// </summary>
 public sealed class InMemoryTodoRepositoryTests
 {
+    private static InMemoryTodoRepository CreateRepository(InMemoryTodoOptions options) =>
+        new(options, TimeProvider.System, NullLogger<InMemoryTodoRepository>.Instance);
+
     private static InMemoryTodoRepository CreateEmptyRepository() =>
-        new(new InMemoryTodoOptions { SeedSampleData = false });
+        CreateRepository(new InMemoryTodoOptions { SeedSampleData = false });
+
+    private static async Task<InMemoryTodoRepository> CreateSeededRepositoryAsync()
+    {
+        var repository = CreateRepository(new InMemoryTodoOptions { SeedSampleData = true });
+        await repository.InitializeAsync();
+        return repository;
+    }
 
     private static TodoItem CreateItem(
         string title = "Testovací úkol",
         TodoPriority priority = TodoPriority.Normal,
         bool isCompleted = false,
         DateTimeOffset? createdAtUtc = null,
-        string? description = null)
+        string? description = null,
+        string? userId = null)
     {
         var created = createdAtUtc ?? DateTimeOffset.UtcNow;
 
@@ -32,6 +45,7 @@ public sealed class InMemoryTodoRepositoryTests
             IsCompleted = isCompleted,
             CreatedAtUtc = created,
             CompletedAtUtc = isCompleted ? created : null,
+            UserId = userId,
             UpdatedAtUtc = created
         };
     }
@@ -41,29 +55,52 @@ public sealed class InMemoryTodoRepositoryTests
     private const int SeededItemCount = 18;
 
     [Fact]
-    public async Task Constructor_WithSeedEnabled_InsertsSampleItems()
+    public async Task InitializeAsync_WithSeedEnabled_InsertsSampleItems()
     {
-        var repository = new InMemoryTodoRepository(new InMemoryTodoOptions { SeedSampleData = true });
+        var repository = await CreateSeededRepositoryAsync();
 
         Assert.Equal(SeededItemCount, await repository.CountAsync());
     }
 
     [Fact]
-    public async Task Constructor_WithoutOptions_SeedsByDefault()
+    public async Task Constructor_WithSeedEnabled_DoesNotSeedBeforeInitializeAsync()
     {
-        var repository = new InMemoryTodoRepository();
+        var repository = CreateRepository(new InMemoryTodoOptions { SeedSampleData = true });
+
+        Assert.Equal(0, await repository.CountAsync());
+    }
+
+    [Fact]
+    public async Task InitializeAsync_CalledTwice_SeedsOnlyOnce()
+    {
+        var repository = await CreateSeededRepositoryAsync();
+
+        await repository.InitializeAsync();
 
         Assert.Equal(SeededItemCount, await repository.CountAsync());
+    }
+
+    [Fact]
+    public void Constructor_NullArgument_ThrowsArgumentNullException()
+    {
+        var options = new InMemoryTodoOptions();
+        var logger = NullLogger<InMemoryTodoRepository>.Instance;
+
+        Assert.Equal("options", Assert.Throws<ArgumentNullException>(() => new InMemoryTodoRepository(null!, TimeProvider.System, logger)).ParamName);
+        Assert.Equal("timeProvider", Assert.Throws<ArgumentNullException>(() => new InMemoryTodoRepository(options, null!, logger)).ParamName);
+        Assert.Equal("logger", Assert.Throws<ArgumentNullException>(() => new InMemoryTodoRepository(options, TimeProvider.System, null!)).ParamName);
     }
 
     [Fact]
     public async Task Seed_ContainsDiverseUsersStatesPrioritiesAndDueDates()
     {
-        var repository = new InMemoryTodoRepository(new InMemoryTodoOptions { SeedSampleData = true });
+        var repository = await CreateSeededRepositoryAsync();
 
         var items = await repository.GetAllAsync();
 
-        Assert.Contains(items, item => item.UserId is null);
+        // Every seeded task has an owner; the formerly unassigned ones belong to "team".
+        Assert.All(items, item => Assert.False(string.IsNullOrWhiteSpace(item.UserId)));
+        Assert.Contains(items, item => item.UserId == "team");
         Assert.Equal(
             Enum.GetValues<TodoPriority>().Order(),
             items.Select(item => item.Priority).Distinct().Order());
@@ -72,11 +109,11 @@ public sealed class InMemoryTodoRepositoryTests
 
         // Each user has both open and completed tasks, so every filter combination
         // of list_todos (isCompleted + userId) returns a non-empty subset.
-        foreach (var userId in new[] { "alice", "bob", "charlie" })
+        foreach (var userId in new[] { "team", "alice", "bob", "charlie" })
         {
-            var all = await repository.GetAllAsync(userId: userId);
-            var open = await repository.GetAllAsync(isCompleted: false, userId: userId);
-            var completed = await repository.GetAllAsync(isCompleted: true, userId: userId);
+            var all = await repository.GetByUserIdAsync(userId, TodoStatusFilter.All);
+            var open = await repository.GetByUserIdAsync(userId, TodoStatusFilter.Open);
+            var completed = await repository.GetByUserIdAsync(userId, TodoStatusFilter.Completed);
 
             Assert.NotEmpty(open);
             Assert.NotEmpty(completed);
@@ -84,14 +121,14 @@ public sealed class InMemoryTodoRepositoryTests
             Assert.All(all, item => Assert.Equal(userId, item.UserId));
         }
 
-        Assert.NotEmpty(await repository.GetAllAsync(isCompleted: true));
-        Assert.NotEmpty(await repository.GetAllAsync(isCompleted: false));
+        Assert.NotEmpty(await repository.GetByStatusAsync(TodoStatusFilter.Completed));
+        Assert.NotEmpty(await repository.GetByStatusAsync(TodoStatusFilter.Open));
     }
 
     [Fact]
     public async Task Seed_EveryItemCanBeLoadedById()
     {
-        var repository = new InMemoryTodoRepository(new InMemoryTodoOptions { SeedSampleData = true });
+        var repository = await CreateSeededRepositoryAsync();
 
         foreach (var item in await repository.GetAllAsync())
         {
@@ -115,7 +152,7 @@ public sealed class InMemoryTodoRepositoryTests
     [Fact]
     public async Task Seed_CompletedItemsHaveCompletionTime_OpenItemsDoNot()
     {
-        var repository = new InMemoryTodoRepository(new InMemoryTodoOptions { SeedSampleData = true });
+        var repository = await CreateSeededRepositoryAsync();
 
         var items = await repository.GetAllAsync();
 
@@ -149,7 +186,7 @@ public sealed class InMemoryTodoRepositoryTests
         var item = CreateItem();
         await repository.AddAsync(item);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => repository.AddAsync(item.Clone()));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await repository.AddAsync(item.Clone()));
         Assert.Equal(1, await repository.CountAsync());
     }
 
@@ -158,7 +195,7 @@ public sealed class InMemoryTodoRepositoryTests
     {
         var repository = CreateEmptyRepository();
 
-        await Assert.ThrowsAsync<ArgumentNullException>(() => repository.AddAsync(null!));
+        await Assert.ThrowsAsync<ArgumentNullException>(async () => await repository.AddAsync(null!));
     }
 
     [Fact]
@@ -213,24 +250,87 @@ public sealed class InMemoryTodoRepositoryTests
 
     // --- Filtrování a řazení ------------------------------------------------------
 
+    [Fact]
+    public async Task GetAllAsync_ReturnsOpenAndCompletedTasksOfAllUsers()
+    {
+        var repository = CreateEmptyRepository();
+        await repository.AddAsync(CreateItem(title: "Hotový", isCompleted: true, userId: "alice"));
+        await repository.AddAsync(CreateItem(title: "Otevřený 1", userId: "bob"));
+        await repository.AddAsync(CreateItem(title: "Otevřený 2"));
+
+        Assert.Equal(3, (await repository.GetAllAsync()).Count);
+    }
+
     [Theory]
-    [InlineData(null, 3)]
-    [InlineData(true, 1)]
-    [InlineData(false, 2)]
-    public async Task GetAllAsync_FiltersByCompletionState(bool? isCompleted, int expectedCount)
+    [InlineData(TodoStatusFilter.All, 3)]
+    [InlineData(TodoStatusFilter.Completed, 1)]
+    [InlineData(TodoStatusFilter.Open, 2)]
+    public async Task GetByStatusAsync_FiltersByCompletionState(TodoStatusFilter status, int expectedCount)
     {
         var repository = CreateEmptyRepository();
         await repository.AddAsync(CreateItem(title: "Hotový", isCompleted: true));
         await repository.AddAsync(CreateItem(title: "Otevřený 1"));
         await repository.AddAsync(CreateItem(title: "Otevřený 2"));
 
-        var items = await repository.GetAllAsync(isCompleted);
+        var items = await repository.GetByStatusAsync(status);
 
         Assert.Equal(expectedCount, items.Count);
-        if (isCompleted is not null)
+        if (status == TodoStatusFilter.Completed)
         {
-            Assert.All(items, item => Assert.Equal(isCompleted.Value, item.IsCompleted));
+            Assert.All(items, item => Assert.True(item.IsCompleted));
         }
+        else if (status == TodoStatusFilter.Open)
+        {
+            Assert.All(items, item => Assert.False(item.IsCompleted));
+        }
+    }
+
+    [Theory]
+    [InlineData(TodoStatusFilter.All, new[] { "Alice hotový", "Alice otevřený" })]
+    [InlineData(TodoStatusFilter.Open, new[] { "Alice otevřený" })]
+    [InlineData(TodoStatusFilter.Completed, new[] { "Alice hotový" })]
+    public async Task GetByUserIdAsync_ReturnsOnlyTasksOfUserWithStatus(TodoStatusFilter status, string[] expectedTitles)
+    {
+        var repository = CreateEmptyRepository();
+        var now = DateTimeOffset.UtcNow;
+        await repository.AddAsync(CreateItem(title: "Alice hotový", isCompleted: true, createdAtUtc: now.AddHours(-2), userId: "alice"));
+        await repository.AddAsync(CreateItem(title: "Alice otevřený", createdAtUtc: now.AddHours(-1), userId: "alice"));
+        await repository.AddAsync(CreateItem(title: "Bob otevřený", userId: "bob"));
+
+        var titles = (await repository.GetByUserIdAsync("alice", status)).Select(item => item.Title).ToArray();
+
+        Assert.Equal(expectedTitles, titles);
+    }
+
+    [Fact]
+    public async Task GetByUserIdAsync_ComparesUserIdOrdinally()
+    {
+        var repository = CreateEmptyRepository();
+        await repository.AddAsync(CreateItem(userId: "alice"));
+
+        Assert.Empty(await repository.GetByUserIdAsync("Alice", TodoStatusFilter.All));
+        Assert.Empty(await repository.GetByUserIdAsync("alice ", TodoStatusFilter.All));
+        Assert.Single(await repository.GetByUserIdAsync("alice", TodoStatusFilter.All));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task GetByUserIdAsync_MissingUserId_ThrowsArgumentException(string? userId)
+    {
+        var repository = CreateEmptyRepository();
+
+        await Assert.ThrowsAnyAsync<ArgumentException>(async () => await repository.GetByUserIdAsync(userId!, TodoStatusFilter.All));
+    }
+
+    [Fact]
+    public async Task GetByStatusAsync_UndefinedStatus_ThrowsArgumentOutOfRangeException()
+    {
+        var repository = CreateEmptyRepository();
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await repository.GetByStatusAsync((TodoStatusFilter)42));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await repository.GetByUserIdAsync("alice", (TodoStatusFilter)42));
     }
 
     [Fact]
@@ -311,11 +411,43 @@ public sealed class InMemoryTodoRepositoryTests
         cts.Cancel();
         var token = cts.Token;
 
-        await Assert.ThrowsAsync<OperationCanceledException>(() => repository.GetAllAsync(null, null, token));
-        await Assert.ThrowsAsync<OperationCanceledException>(() => repository.GetByIdAsync(Guid.NewGuid(), token));
-        await Assert.ThrowsAsync<OperationCanceledException>(() => repository.AddAsync(CreateItem(), token));
-        await Assert.ThrowsAsync<OperationCanceledException>(() => repository.UpdateAsync(CreateItem(), token));
-        await Assert.ThrowsAsync<OperationCanceledException>(() => repository.DeleteAsync(Guid.NewGuid(), token));
-        await Assert.ThrowsAsync<OperationCanceledException>(() => repository.CountAsync(token));
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await repository.GetAllAsync(token));
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await repository.GetByStatusAsync(TodoStatusFilter.Open, token));
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await repository.GetByUserIdAsync("alice", TodoStatusFilter.All, token));
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await repository.GetByIdAsync(Guid.NewGuid(), token));
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await repository.AddAsync(CreateItem(), token));
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await repository.AddRangeAsync([CreateItem()], token));
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await repository.UpdateAsync(CreateItem(), token));
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await repository.DeleteAsync(Guid.NewGuid(), token));
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await repository.CountAsync(token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => repository.InitializeAsync(token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => repository.SaveToFileAsync(token));
+        Assert.Equal(0, await repository.CountAsync());
+    }
+
+    // --- Uvolnění prostředků ---------------------------------------------------------
+
+    [Fact]
+    public async Task Dispose_ThenFileOperation_ThrowsObjectDisposedException()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "UAI.ZeroVP.Tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var repository = CreateRepository(new InMemoryTodoOptions
+            {
+                SeedSampleData = false,
+                StorageFilePath = Path.Combine(directory, "todos.json")
+            });
+            await repository.InitializeAsync();
+
+            repository.Dispose();
+            repository.Dispose();
+
+            await Assert.ThrowsAsync<ObjectDisposedException>(async () => await repository.CountAsync());
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 }

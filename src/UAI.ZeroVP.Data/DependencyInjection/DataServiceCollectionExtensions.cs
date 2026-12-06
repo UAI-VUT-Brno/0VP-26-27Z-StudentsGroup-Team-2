@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.InMemory;
@@ -18,8 +19,8 @@ public static class DataServiceCollectionExtensions
     /// takže scoped registrace by znamenala prázdné úložiště pro každý požadavek.
     /// </para>
     /// <para>
-    /// <see cref="TodoStorageHostedService"/> loads the tasks from
-    /// <see cref="InMemoryTodoOptions.StorageFilePath"/> on startup and saves them on shutdown.
+    /// <see cref="TodoStorageHostedService"/> initializes the repository on startup (writability check,
+    /// loading or seeding <see cref="InMemoryTodoOptions.StorageFilePath"/>); changes are written through.
     /// </para>
     /// </summary>
     /// <param name="services">Kolekce služeb.</param>
@@ -34,10 +35,12 @@ public static class DataServiceCollectionExtensions
         configure?.Invoke(options);
 
         services.AddSingleton(options);
+        // The application normally registers its own time source; this is only the default.
+        services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(sp => new InMemoryTodoRepository(
             sp.GetRequiredService<InMemoryTodoOptions>(),
-            sp.GetService<TimeProvider>(),
-            sp.GetService<ILogger<InMemoryTodoRepository>>()));
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<InMemoryTodoRepository>>()));
         services.AddSingleton<ITodoRepository>(sp => sp.GetRequiredService<InMemoryTodoRepository>());
         services.AddHostedService<TodoStorageHostedService>();
 

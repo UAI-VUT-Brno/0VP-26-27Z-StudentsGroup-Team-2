@@ -42,7 +42,7 @@ src/
 ├─ UAI.ZeroVP.Data/                 entita, ITodoRepository, paměťové úložiště + JSON perzistence
 └─ UAI.ZeroVP.API/                  kontrolery, mapování, middleware, MCP nástroje, Program.cs
 tests/
-├─ UAI.ZeroVP.UnitTests/            xUnit + Moq – unit a integrační testy (174 testů)
+├─ UAI.ZeroVP.UnitTests/            xUnit + Moq – unit a integrační testy (193 testů)
 │  ├─ Controllers/                  testy kontrolerů
 │  ├─ Data/                         repozitář a JSON perzistence
 │  ├─ Mapping/                      TodoMapper, validace DTO, úkoly uživatele
@@ -182,6 +182,15 @@ Připravené požadavky k odzkoušení jsou v souboru [`src/UAI.ZeroVP.API/UAI.Z
 * **Normalizace:** okrajové mezery se ořežou (`Trim()`). Prázdný řetězec nebo samé mezery se uloží jako `null` („bez uživatele“).
 * **Filtrování:** `GET /api/todos?userId=jan.novak` vrátí jen úkoly daného uživatele. Filtr jde kombinovat s `?isCompleted=false`. Bez `userId` (nebo s prázdným) se vrátí úkoly všech uživatelů.
 
+### Termín splnění (`dueAtUtc`)
+
+`POST /api/todos` (`CreateTodoItemRequest`) i `PUT /api/todos/{id}` (`UpdateTodoItemRequest`) přijímají volitelné pole
+`dueAtUtc` (DateTimeOffset, např. `"2026-12-20T09:00:00Z"`):
+* **Převod na UTC:** hodnota s jiným posunem (např. `+01:00`) se uloží jako stejný okamžik v UTC.
+* **`POST`:** bez `dueAtUtc` (nebo s `null`) úkol termín nemá.
+* **`PUT`:** jde o úplnou aktualizaci, takže `dueAtUtc: null` nebo chybějící pole existující termín **smaže**.
+  Pokud chcete termín zachovat, pošlete ho v těle znovu.
+
 ### Týdenní opakování úkolů (`POST /api/todos/repeat`)
 
 Jednou atomickou operací založí první úkol a zadaný počet dalších týdenních opakování.
@@ -197,7 +206,7 @@ Jednou atomickou operací založí první úkol a zadaný počet dalších týde
 Například `repeatCount: 3` vytvoří **4 samostatné úkoly** s termíny `firstDueAtUtc`, +7, +14 a +21 dní.
 Odpověď `201 Created` obsahuje seznam vytvořených `TodoItemDto`, každý s vlastním `id` a `dueAtUtc`.
 Při neplatném vstupu vrátí API `400 Bad Request` a nevytvoří žádný úkol.
-Úkoly zakládané přes `POST /api/todos` zůstávají zpětně kompatibilní (`dueAtUtc: null`).
+Úkoly zakládané přes `POST /api/todos` zůstávají zpětně kompatibilní: `dueAtUtc` je volitelné a bez něj je `null`.
 
 > **Rozsah:** jednotlivé výskyty jsou na sobě nezávislé běžné úkoly, nejde o trvalé pravidlo opakování.
 > Dokončení nebo smazání jednoho výskytu ostatní neovlivní.

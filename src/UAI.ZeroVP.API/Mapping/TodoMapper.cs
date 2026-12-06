@@ -36,6 +36,7 @@ public static class TodoMapper
         IsCompleted = false,
         CreatedAtUtc = nowUtc,
         CompletedAtUtc = null,
+        DueAtUtc = request.DueAtUtc?.ToUniversalTime(),
         UserId = NormalizeUserId(request.UserId),
         UpdatedAtUtc = nowUtc
     };
@@ -80,6 +81,7 @@ public static class TodoMapper
         entity.Title = request.Title.Trim();
         entity.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
         entity.Priority = request.Priority;
+        entity.DueAtUtc = request.DueAtUtc?.ToUniversalTime();
         entity.UserId = NormalizeUserId(request.UserId);
         entity.SetCompletionState(request.IsCompleted, nowUtc);
         entity.UpdatedAtUtc = nowUtc;

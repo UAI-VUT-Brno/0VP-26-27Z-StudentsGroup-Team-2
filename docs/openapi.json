@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "UAI.ZeroVP – ToDo API",
-    "description": "Ukázkové ToDo API (3vrstvá architektura DTO ← Data ← API). Úkoly se drží v paměti procesu a při korektním vypnutí se ukládají do JSON souboru (Todo:StorageFilePath). Read-only MCP server je na /mcp.",
+    "description": "Ukázkové ToDo API (3vrstvá architektura DTO ← Data ← API). Úkoly se drží v paměti procesu a při každé změně se průběžně ukládají do sdíleného JSON souboru (Todo:StorageFilePath). Read-only MCP server je na /mcp (zapíná se přes Mcp:Enabled).",
     "version": "v1"
   },
   "servers": [
@@ -18,6 +18,16 @@
         ],
         "summary": "Vrátí informace o běžící instanci API.",
         "responses": {
+          "500": {
+            "description": "Neočekávaná chyba serveru (ProblemDetails).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "200": {
             "description": "Popis instance včetně počtu úkolů v paměti.",
             "content": {
@@ -56,6 +66,16 @@
           }
         ],
         "responses": {
+          "500": {
+            "description": "Neočekávaná chyba serveru (ProblemDetails).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "200": {
             "description": "Seznam úkolů seřazený podle priority a data vzniku.",
             "content": {
@@ -98,6 +118,16 @@
           "required": true
         },
         "responses": {
+          "500": {
+            "description": "Neočekávaná chyba serveru (ProblemDetails).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Úkol byl vytvořen; hlavička `Location` odkazuje na nový zdroj.",
             "content": {
@@ -141,6 +171,16 @@
           }
         ],
         "responses": {
+          "500": {
+            "description": "Neočekávaná chyba serveru (ProblemDetails).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "200": {
             "description": "Nalezený úkol.",
             "content": {
@@ -202,8 +242,18 @@
           "required": true
         },
         "responses": {
+          "500": {
+            "description": "Neočekávaná chyba serveru (ProblemDetails).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "200": {
-            "description": "Aktualizovaný úkol.",
+            "description": "Úkol byl nalezen a aktualizován.",
             "content": {
               "application/json": {
                 "schema": {
@@ -213,7 +263,7 @@
             }
           },
           "400": {
-            "description": "Vstupní data neprošla validací.",
+            "description": "Vstupní data neprošla validací (ValidationProblemDetails).",
             "content": {
               "application/json": {
                 "schema": {
@@ -223,7 +273,7 @@
             }
           },
           "404": {
-            "description": "Úkol se zadaným identifikátorem neexistuje.",
+            "description": "Úkol se zadaným identifikátorem neexistuje – není co aktualizovat (ProblemDetails).",
             "content": {
               "application/json": {
                 "schema": {
@@ -252,14 +302,24 @@
           }
         ],
         "responses": {
+          "500": {
+            "description": "Neočekávaná chyba serveru (ProblemDetails).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "204": {
-            "description": "Úkol byl smazán.",
+            "description": "Úkol byl nalezen a smazán.",
             "content": {
               "application/json": { }
             }
           },
           "404": {
-            "description": "Úkol se zadaným identifikátorem neexistuje.",
+            "description": "Úkol se zadaným identifikátorem neexistuje – není co smazat (ProblemDetails).",
             "content": {
               "application/json": {
                 "schema": {
@@ -299,6 +359,16 @@
           "required": true
         },
         "responses": {
+          "500": {
+            "description": "Neočekávaná chyba serveru (ProblemDetails).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Řada úkolů byla vytvořena; hlavička `Location` odkazuje na seznam úkolů.",
             "content": {
@@ -344,8 +414,18 @@
           }
         ],
         "responses": {
+          "500": {
+            "description": "Neočekávaná chyba serveru (ProblemDetails).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "200": {
-            "description": "Úkol po změně stavu.",
+            "description": "Úkol byl nalezen a označen jako dokončený.",
             "content": {
               "application/json": {
                 "schema": {
@@ -355,7 +435,7 @@
             }
           },
           "404": {
-            "description": "Úkol se zadaným identifikátorem neexistuje.",
+            "description": "Úkol se zadaným identifikátorem neexistuje – není co dokončit (ProblemDetails).",
             "content": {
               "application/json": {
                 "schema": {
@@ -372,7 +452,8 @@
     "schemas": {
       "CreateTodoItemRequest": {
         "required": [
-          "title"
+          "title",
+          "userId"
         ],
         "type": "object",
         "properties": {
@@ -404,17 +485,25 @@
             ],
             "$ref": "#/components/schemas/TodoPriority"
           },
+          "dueAtUtc": {
+            "examples": [
+              "2026-12-20T09:00:00Z"
+            ],
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Optional due date. Any offset is accepted and stored as UTC; `null` means no due date.",
+            "format": "date-time"
+          },
           "userId": {
             "examples": [
               "jan.novak"
             ],
             "maxLength": 200,
-            "minLength": 0,
-            "type": [
-              "null",
-              "string"
-            ],
-            "description": "Volitelný identifikátor uživatele, kterému úkol patří, maximálně 200 znaků."
+            "minLength": 1,
+            "type": "string",
+            "description": "Identifikátor uživatele, kterému úkol patří. Povinný, 1–200 znaků."
           }
         },
         "description": "Vstup pro vytvoření nového úkolu (HTTP POST /api/todos).\nValidační atributy vyhodnocuje ASP.NET Core automaticky díky `[ApiController]`."
@@ -436,7 +525,7 @@
               "instance-1"
             ],
             "type": "string",
-            "description": "Jednoznačný identifikátor instance (z konfigurace InstanceId, jinak kombinace stroje a PID)."
+            "description": "Jednoznačný identifikátor instance (z konfigurace InstanceId, jinak jméno stroje)."
           },
           "machineName": {
             "examples": [
@@ -444,18 +533,6 @@
             ],
             "type": "string",
             "description": "Jméno stroje – v kontejneru odpovídá jeho hostname (zkrácené ID kontejneru)."
-          },
-          "processId": {
-            "examples": [
-              12345
-            ],
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "description": "Identifikátor běžícího procesu (PID) – odliší více lokálních instancí na stejném stroji.",
-            "format": "int32"
           },
           "environment": {
             "examples": [
@@ -466,10 +543,10 @@
           },
           "version": {
             "examples": [
-              "1.0.0"
+              "v1"
             ],
             "type": "string",
-            "description": "Verze sestavení API."
+            "description": "Verze kontraktu API."
           },
           "utcNow": {
             "examples": [
@@ -500,7 +577,7 @@
             "format": "int32"
           }
         },
-        "description": "Informace o běžící instanci API.\nPři souběžném běhu více instancí ukazuje, která z nich požadavek obsloužila.\nKaždá instance drží úkoly ve vlastní paměti procesu; sdílený JSON soubor\nnačte při startu a uloží při korektním vypnutí."
+        "description": "Informace o běžící instanci API.\nPři souběžném běhu více instancí ukazuje, která z nich požadavek obsloužila.\nKaždá instance drží úkoly ve vlastní paměti procesu a sdílený JSON soubor\nprůběžně synchronizuje (write-through)."
       },
       "ProblemDetails": {
         "type": "object",
@@ -543,7 +620,8 @@
       "RepeatTodoItemRequest": {
         "required": [
           "title",
-          "firstDueAtUtc"
+          "firstDueAtUtc",
+          "userId"
         ],
         "type": "object",
         "properties": {
@@ -605,12 +683,9 @@
               "jan.novak"
             ],
             "maxLength": 200,
-            "minLength": 0,
-            "type": [
-              "null",
-              "string"
-            ],
-            "description": "Volitelný identifikátor uživatele, kterému úkol patří, maximálně 200 znaků."
+            "minLength": 1,
+            "type": "string",
+            "description": "Identifikátor uživatele, kterému úkoly v řadě patří. Povinný, 1–200 znaků."
           }
         },
         "description": "Vstup pro vytvoření týdenní řady úkolů (HTTP POST /api/todos/repeat).\nVznikne první výskyt a int RepeatTodoItemRequest.RepeatCount dalších, každý o 7 dní později.\nValidační atributy vyhodnocuje ASP.NET Core automaticky díky `[ApiController]`."
@@ -618,7 +693,8 @@
       "TodoItemDto": {
         "required": [
           "id",
-          "title"
+          "title",
+          "userId"
         ],
         "type": "object",
         "properties": {
@@ -695,11 +771,8 @@
             "examples": [
               "jan.novak"
             ],
-            "type": [
-              "null",
-              "string"
-            ],
-            "description": "Identifikátor uživatele, kterému úkol patří, nebo `null`."
+            "type": "string",
+            "description": "Identifikátor uživatele, kterému úkol patří."
           }
         },
         "description": "Úkol tak, jak ho API vrací klientovi.\nZáměrně neobsahuje interní sloupce entity (např. `UpdatedAtUtc`) –\nto je hlavní důvod, proč DTO existuje jako samostatná vrstva."
@@ -714,7 +787,8 @@
       },
       "UpdateTodoItemRequest": {
         "required": [
-          "title"
+          "title",
+          "userId"
         ],
         "type": "object",
         "properties": {
@@ -753,17 +827,25 @@
             "type": "boolean",
             "description": "Příznak dokončení úkolu."
           },
+          "dueAtUtc": {
+            "examples": [
+              "2026-12-20T09:00:00Z"
+            ],
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Optional due date. Any offset is accepted and stored as UTC; `null` (or a missing field)\nclears an existing due date, because PUT is a full update.",
+            "format": "date-time"
+          },
           "userId": {
             "examples": [
               "jan.novak"
             ],
             "maxLength": 200,
-            "minLength": 0,
-            "type": [
-              "null",
-              "string"
-            ],
-            "description": "Volitelný identifikátor uživatele, kterému úkol patří, maximálně 200 znaků."
+            "minLength": 1,
+            "type": "string",
+            "description": "Identifikátor uživatele, kterému úkol patří. Povinný, 1–200 znaků."
           }
         },
         "description": "Vstup pro úplnou aktualizaci úkolu (HTTP PUT /api/todos/{id}).\nJde o \"full update\" – neposlané hodnoty se přepíší výchozími."

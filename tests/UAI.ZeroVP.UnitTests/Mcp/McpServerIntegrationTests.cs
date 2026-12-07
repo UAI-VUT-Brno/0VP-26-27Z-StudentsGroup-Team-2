@@ -1,7 +1,13 @@
-﻿using System.Text.Json;
+﻿using System.Net;
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.DTO.Responses;
 using UAI.ZeroVP.UnitTests.Fixtures;
 using Xunit;
@@ -206,5 +212,77 @@ public sealed class McpServerIntegrationTests : IClassFixture<McpTestFixture>
         Assert.True(result.IsError == true, "Expected get_todo for non-existing task to return IsError = true.");
         var textContent = Assert.IsType<TextContentBlock>(Assert.Single(result.Content));
         Assert.Contains(nonExistingId.ToString(), textContent.Text);
+    }
+
+    [Fact]
+    public async Task McpEndpoint_InProductionWithDefaultConfig_ReturnsNotFound()
+    {
+        await using var factory = CreateMcpGateFactory("Production", mcpEnabled: null);
+        using var client = factory.CreateClient();
+
+        using var response = await PostToolsListAsync(client);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task McpEndpoint_WhenExplicitlyDisabledInDevelopment_ReturnsNotFound()
+    {
+        await using var factory = CreateMcpGateFactory("Development", mcpEnabled: "false");
+        using var client = factory.CreateClient();
+
+        using var response = await PostToolsListAsync(client);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task McpEndpoint_WhenExplicitlyEnabledInProduction_RespondsToToolsList()
+    {
+        await using var factory = CreateMcpGateFactory("Production", mcpEnabled: "true");
+        using var client = factory.CreateClient();
+
+        using var response = await PostToolsListAsync(client);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("list_todos", body);
+        Assert.Contains("get_todo", body);
+    }
+
+    private static WebApplicationFactory<Program> CreateMcpGateFactory(string environmentName, string? mcpEnabled)
+    {
+        return new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment(environmentName);
+            builder.UseSetting("Todo:StorageFilePath", "");
+            builder.UseSetting("Todo:SeedSampleData", "false");
+            if (mcpEnabled is not null)
+            {
+                builder.UseSetting("Mcp:Enabled", mcpEnabled);
+            }
+
+            builder.ConfigureServices(services =>
+            {
+                services.PostConfigure<InMemoryTodoOptions>(options =>
+                {
+                    options.SeedSampleData = false;
+                    options.StorageFilePath = null;
+                });
+            });
+        });
+    }
+
+    private static async Task<HttpResponseMessage> PostToolsListAsync(HttpClient client)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp");
+        request.Headers.Accept.ParseAdd("application/json");
+        request.Headers.Accept.ParseAdd("text/event-stream");
+        request.Content = new StringContent(
+            """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""",
+            Encoding.UTF8,
+            "application/json");
+
+        return await client.SendAsync(request);
     }
 }

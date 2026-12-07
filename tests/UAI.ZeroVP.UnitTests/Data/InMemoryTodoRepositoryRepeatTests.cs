@@ -38,6 +38,7 @@ public sealed class InMemoryTodoRepositoryRepeatTests
         CreatedAtUtc = Now,
         CompletedAtUtc = null,
         DueAtUtc = dueAtUtc,
+        UserId = "team",
         UpdatedAtUtc = Now
     };
 

@@ -15,6 +15,7 @@ namespace UAI.ZeroVP.API.Controllers;
 [ApiController]
 [Route("api/todos")]
 [Produces("application/json")]
+[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
 public sealed class TodosController : ControllerBase
 {
     private readonly ITodoRepository _repository;
@@ -22,8 +23,16 @@ public sealed class TodosController : ControllerBase
     private readonly ILogger<TodosController> _logger;
 
     /// <summary>Vytvoří kontroler se závislostmi z DI kontejneru.</summary>
+    /// <param name="repository">Úložiště úkolů.</param>
+    /// <param name="timeProvider">Zdroj času v UTC.</param>
+    /// <param name="logger">Logger kontroleru.</param>
+    /// <exception cref="ArgumentNullException">Některá z povinných závislostí je <c>null</c>.</exception>
     public TodosController(ITodoRepository repository, TimeProvider timeProvider, ILogger<TodosController> logger)
     {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(logger);
+
         _repository = repository;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -34,6 +43,7 @@ public sealed class TodosController : ControllerBase
     /// <param name="userId">Identifikátor uživatele; vrátí jen jeho úkoly. Vynechání znamená úkoly všech uživatelů.</param>
     /// <param name="cancellationToken">Token pro zrušení operace.</param>
     /// <response code="200">Seznam úkolů seřazený podle priority a data vzniku.</response>
+    /// <response code="500">Neočekávaná chyba serveru (<see cref="ProblemDetails"/>).</response>
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<TodoItemDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<TodoItemDto>>> GetAll(
@@ -65,14 +75,19 @@ public sealed class TodosController : ControllerBase
     /// <param name="cancellationToken">Token pro zrušení operace.</param>
     /// <response code="200">Nalezený úkol.</response>
     /// <response code="404">Úkol se zadaným identifikátorem neexistuje.</response>
+    /// <response code="500">Neočekávaná chyba serveru (<see cref="ProblemDetails"/>).</response>
     [HttpGet("{id:guid}", Name = nameof(GetById))]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TodoItemDto>> GetById(Guid id, CancellationToken cancellationToken)
     {
         var item = await _repository.GetByIdAsync(id, cancellationToken);
+        if (item is null)
+        {
+            return NotFoundTodo(id);
+        }
 
-        return item is null ? NotFoundTodo(id) : Ok(item.ToDto());
+        return Ok(item.ToDto());
     }
 
     // <param name="request"> musí být poslední: generátor OpenAPI (.NET 10) zapíše popis každého
@@ -82,6 +97,7 @@ public sealed class TodosController : ControllerBase
     /// <param name="request">Data pro vytvoření nového úkolu.</param>
     /// <response code="201">Úkol byl vytvořen; hlavička <c>Location</c> odkazuje na nový zdroj.</response>
     /// <response code="400">Vstupní data neprošla validací.</response>
+    /// <response code="500">Neočekávaná chyba serveru (<see cref="ProblemDetails"/>).</response>
     [HttpPost]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -102,6 +118,7 @@ public sealed class TodosController : ControllerBase
     /// <param name="request">Data pro vytvoření série úkolů včetně prvního termínu a počtu opakování.</param>
     /// <response code="201">Řada úkolů byla vytvořena; hlavička <c>Location</c> odkazuje na seznam úkolů.</response>
     /// <response code="400">Vstupní data neprošla validací.</response>
+    /// <response code="500">Neočekávaná chyba serveru (<see cref="ProblemDetails"/>).</response>
     [HttpPost("repeat")]
     [ProducesResponseType(typeof(IReadOnlyList<TodoItemDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -122,9 +139,10 @@ public sealed class TodosController : ControllerBase
     /// <param name="id">Jednoznačný identifikátor úkolu.</param>
     /// <param name="cancellationToken">Token pro zrušení operace.</param>
     /// <param name="request">Nová data pro úplnou aktualizaci úkolu.</param>
-    /// <response code="200">Aktualizovaný úkol.</response>
-    /// <response code="400">Vstupní data neprošla validací.</response>
-    /// <response code="404">Úkol se zadaným identifikátorem neexistuje.</response>
+    /// <response code="200">Úkol byl nalezen a aktualizován.</response>
+    /// <response code="400">Vstupní data neprošla validací (<see cref="ValidationProblemDetails"/>).</response>
+    /// <response code="404">Úkol se zadaným identifikátorem neexistuje – není co aktualizovat (<see cref="ProblemDetails"/>).</response>
+    /// <response code="500">Neočekávaná chyba serveru (<see cref="ProblemDetails"/>).</response>
     [HttpPut("{id:guid}")]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -142,16 +160,21 @@ public sealed class TodosController : ControllerBase
 
         request.ApplyTo(entity, _timeProvider.GetUtcNow());
 
-        return await _repository.UpdateAsync(entity, cancellationToken)
-            ? Ok(entity.ToDto())
-            : NotFoundTodo(id);
+        bool updated = await _repository.UpdateAsync(entity, cancellationToken);
+        if (updated is false)
+        {
+            return NotFoundTodo(id);
+        }
+
+        return Ok(entity.ToDto());
     }
 
     /// <summary>Označí úkol za dokončený.</summary>
     /// <param name="id">Jednoznačný identifikátor úkolu.</param>
     /// <param name="cancellationToken">Token pro zrušení operace.</param>
-    /// <response code="200">Úkol po změně stavu.</response>
-    /// <response code="404">Úkol se zadaným identifikátorem neexistuje.</response>
+    /// <response code="200">Úkol byl nalezen a označen jako dokončený.</response>
+    /// <response code="404">Úkol se zadaným identifikátorem neexistuje – není co dokončit (<see cref="ProblemDetails"/>).</response>
+    /// <response code="500">Neočekávaná chyba serveru (<see cref="ProblemDetails"/>).</response>
     [HttpPost("{id:guid}/complete")]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -165,22 +188,28 @@ public sealed class TodosController : ControllerBase
 
         entity.SetCompletionState(isCompleted: true, _timeProvider.GetUtcNow());
 
-        return await _repository.UpdateAsync(entity, cancellationToken)
-            ? Ok(entity.ToDto())
-            : NotFoundTodo(id);
+        bool updated = await _repository.UpdateAsync(entity, cancellationToken);
+        if (updated is false)
+        {
+            return NotFoundTodo(id);
+        }
+
+        return Ok(entity.ToDto());
     }
 
     /// <summary>Smaže úkol.</summary>
     /// <param name="id">Jednoznačný identifikátor úkolu.</param>
     /// <param name="cancellationToken">Token pro zrušení operace.</param>
-    /// <response code="204">Úkol byl smazán.</response>
-    /// <response code="404">Úkol se zadaným identifikátorem neexistuje.</response>
+    /// <response code="204">Úkol byl nalezen a smazán.</response>
+    /// <response code="404">Úkol se zadaným identifikátorem neexistuje – není co smazat (<see cref="ProblemDetails"/>).</response>
+    /// <response code="500">Neočekávaná chyba serveru (<see cref="ProblemDetails"/>).</response>
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
     {
-        if (!await _repository.DeleteAsync(id, cancellationToken))
+        bool deleted = await _repository.DeleteAsync(id, cancellationToken);
+        if (deleted is false)
         {
             return NotFoundTodo(id);
         }

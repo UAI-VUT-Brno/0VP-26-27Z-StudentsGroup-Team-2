@@ -43,10 +43,11 @@ Content-Type: application/json
   "title": "Vyzkoušet docker build",
   "description": "Postavit image z vícefázového Dockerfile.",
   "priority": "High",
-  "dueAtUtc": "2026-12-20T09:00:00Z"
+  "dueAtUtc": "2026-12-20T09:00:00Z",
+  "userId": "jan.novak"
 }
 
-### Neplatný vstup – vrátí 400 s ValidationProblemDetails
+### Neplatný vstup (chybí userId i prázdný title) – vrátí 400 s ValidationProblemDetails
 POST {{UAI.ZeroVP.API_HostAddress}}/api/todos
 Content-Type: application/json
 
@@ -69,7 +70,8 @@ Content-Type: application/json
   "description": "Spustit zálohovací skript a zkontrolovat integritu.",
   "priority": "High",
   "firstDueAtUtc": "2026-10-26T08:00:00Z",
-  "repeatCount": 3
+  "repeatCount": 3,
+  "userId": "jan.novak"
 }
 
 ### Neplatná týdenní řada úkolů (neplatný repeatCount -> 400 Bad Request)
@@ -79,7 +81,8 @@ Content-Type: application/json
 {
   "title": "Chybný počet opakování",
   "firstDueAtUtc": "2026-10-26T08:00:00Z",
-  "repeatCount": 0
+  "repeatCount": 0,
+  "userId": "jan.novak"
 }
 
 ### --- Úpravy existujícího úkolu ---------------------------------------------
@@ -115,10 +118,10 @@ Content-Type: application/json
 POST {{UAI.ZeroVP.API_HostAddress}}/api/todos/{{todoId}}/complete
 Accept: application/json
 
-### Smazání úkolu (204 No Content)
+### Smazání úkolu (204 No Content, nebo 404 pokud neexistuje)
 DELETE {{UAI.ZeroVP.API_HostAddress}}/api/todos/{{todoId}}
 
-### MCP – seznam nástrojů (podrobnosti v docs/mcp.md)
+### MCP – seznam nástrojů (zapnuto v Development přes Mcp:Enabled; podrobnosti v docs/mcp.md)
 POST {{UAI.ZeroVP.API_HostAddress}}/mcp
 Content-Type: application/json
 Accept: application/json, text/event-stream

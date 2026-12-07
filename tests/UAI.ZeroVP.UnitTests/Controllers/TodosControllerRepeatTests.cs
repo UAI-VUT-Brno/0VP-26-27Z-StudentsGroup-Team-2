@@ -38,13 +38,15 @@ public sealed class TodosControllerRepeatTests
         DateTimeOffset? firstDueAtUtc = null,
         string title = "  Sprint report  ",
         string? description = "  Weekly sprint summary  ",
-        TodoPriority priority = TodoPriority.High) => new()
+        TodoPriority priority = TodoPriority.High,
+        string userId = "jan.novak") => new()
     {
         Title = title,
         Description = description,
         Priority = priority,
         FirstDueAtUtc = firstDueAtUtc ?? FirstDue,
-        RepeatCount = repeatCount
+        RepeatCount = repeatCount,
+        UserId = userId
     };
 
     private static (bool IsValid, IList<ValidationResult> Results) ValidateModel(object model)
@@ -216,6 +218,22 @@ public sealed class TodosControllerRepeatTests
 
         Assert.False(isValid);
         Assert.Contains(results, r => r.MemberNames.Contains(nameof(RepeatTodoItemRequest.Description)));
+        _repository.Verify(
+            r => r.AddRangeAsync(It.IsAny<IReadOnlyCollection<TodoItem>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void InvalidRequest_MissingUserId_FailsValidation_AndRepositoryNeverCalled(string userId)
+    {
+        var request = CreateRequest(userId: userId);
+
+        var (isValid, results) = ValidateModel(request);
+
+        Assert.False(isValid);
+        Assert.Contains(results, r => r.MemberNames.Contains(nameof(RepeatTodoItemRequest.UserId)));
         _repository.Verify(
             r => r.AddRangeAsync(It.IsAny<IReadOnlyCollection<TodoItem>>(), It.IsAny<CancellationToken>()),
             Times.Never);

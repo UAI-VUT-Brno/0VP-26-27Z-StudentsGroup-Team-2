@@ -32,7 +32,7 @@ public sealed class InMemoryTodoRepositoryTests
         bool isCompleted = false,
         DateTimeOffset? createdAtUtc = null,
         string? description = null,
-        string? userId = null)
+        string userId = "team")
     {
         var created = createdAtUtc ?? DateTimeOffset.UtcNow;
 

@@ -41,8 +41,8 @@ public record TodoItem : ICloneable, IComparable<TodoItem>
     /// <summary>Due date (UTC), or <c>null</c> if the task has no due date.</summary>
     public DateTimeOffset? DueAtUtc { get; set; }
 
-    /// <summary>Volitelný identifikátor uživatele, kterému úkol patří (zatím bez autentizace), nebo <c>null</c>.</summary>
-    public string? UserId { get; set; }
+    /// <summary>Identifier of the user who owns the task (required; every task has an owner).</summary>
+    public required string UserId { get; set; }
 
     /// <summary>Interní audit – poslední změna záznamu. Do DTO se nepromítá.</summary>
     public DateTimeOffset UpdatedAtUtc { get; set; }

@@ -36,6 +36,7 @@ public sealed class McpTestFixture : WebApplicationFactory<Program>
     {
         builder.UseSetting("Todo:StorageFilePath", "");
         builder.UseSetting("Todo:SeedSampleData", "true");
+        builder.UseSetting("Mcp:Enabled", "true");
 
         builder.ConfigureServices(services =>
         {

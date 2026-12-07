@@ -1,11 +1,20 @@
-﻿using Microsoft.AspNetCore.Http;
+﻿using System.Net;
+using System.Net.Http.Json;
+using System.Reflection;
+using System.Text;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using UAI.ZeroVP.API.Controllers;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
+using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.DTO.Enums;
 using UAI.ZeroVP.DTO.Requests;
 using UAI.ZeroVP.DTO.Responses;
@@ -45,6 +54,7 @@ public sealed class TodosControllerTests
         IsCompleted = isCompleted,
         CreatedAtUtc = CreatedAt,
         CompletedAtUtc = isCompleted ? CreatedAt : null,
+        UserId = "jan.novak",
         UpdatedAtUtc = CreatedAt
     };
 
@@ -56,6 +66,35 @@ public sealed class TodosControllerTests
         var objectResult = Assert.IsType<ObjectResult>(result);
         Assert.Equal(StatusCodes.Status404NotFound, objectResult.StatusCode);
         Assert.IsType<ProblemDetails>(objectResult.Value);
+    }
+
+    [Fact]
+    public void Constructor_NullArgument_ThrowsArgumentNullException()
+    {
+        var timeProvider = new FixedTimeProvider(Now);
+        var logger = NullLogger<TodosController>.Instance;
+
+        AssertConstructorNullGuard("repository", [null, timeProvider, logger]);
+        AssertConstructorNullGuard("timeProvider", [_repository.Object, null, logger]);
+        AssertConstructorNullGuard("logger", [_repository.Object, timeProvider, null]);
+    }
+
+    [Fact]
+    public void Controller_DeclaresInternalServerErrorProducesResponseTypeAttribute()
+    {
+        var attributes = typeof(TodosController).GetCustomAttributes<ProducesResponseTypeAttribute>(inherit: false);
+
+        Assert.Contains(
+            attributes,
+            attr => attr.StatusCode == StatusCodes.Status500InternalServerError
+                && attr.Type == typeof(ProblemDetails));
+    }
+
+    private static void AssertConstructorNullGuard(string expectedParamName, object?[] args)
+    {
+        var ex = Assert.Throws<TargetInvocationException>(() => Activator.CreateInstance(typeof(TodosController), args));
+        var argNull = Assert.IsType<ArgumentNullException>(ex.InnerException);
+        Assert.Equal(expectedParamName, argNull.ParamName);
     }
 
     // --- GetAll -----------------------------------------------------------------
@@ -158,7 +197,8 @@ public sealed class TodosControllerTests
         {
             Title = "  Nový úkol  ",
             Description = "Popis",
-            Priority = TodoPriority.High
+            Priority = TodoPriority.High,
+            UserId = "jan.novak"
         };
 
         var result = await _controller.Create(request, CancellationToken.None);
@@ -187,11 +227,40 @@ public sealed class TodosControllerTests
             .Setup(r => r.AddAsync(It.IsAny<TodoItem>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(fromRepository);
 
-        var result = await _controller.Create(new CreateTodoItemRequest { Title = "Vstup" }, CancellationToken.None);
+        var result = await _controller.Create(new CreateTodoItemRequest { Title = "Vstup", UserId = "jan.novak" }, CancellationToken.None);
 
         var created = Assert.IsType<CreatedAtRouteResult>(result.Result);
         Assert.Equal(fromRepository.Id, created.RouteValues!["id"]);
         Assert.Equal(fromRepository.Id, Assert.IsType<TodoItemDto>(created.Value).Id);
+    }
+
+    [Fact]
+    public async Task Create_HttpPostWithoutUserId_ReturnsBadRequestValidationProblemDetails()
+    {
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.UseSetting("Todo:StorageFilePath", "");
+            builder.UseSetting("Todo:SeedSampleData", "false");
+            builder.ConfigureServices(services =>
+            {
+                services.PostConfigure<InMemoryTodoOptions>(options =>
+                {
+                    options.SeedSampleData = false;
+                    options.StorageFilePath = null;
+                });
+            });
+        });
+
+        using var client = factory.CreateClient();
+        using var content = new StringContent("""{"title":"Úkol bez vlastníka"}""", Encoding.UTF8, "application/json");
+
+        using var response = await client.PostAsync("/api/todos", content);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.True(problem.Errors.ContainsKey("UserId"));
     }
 
     // --- Update -----------------------------------------------------------------
@@ -211,7 +280,8 @@ public sealed class TodosControllerTests
             Title = "Upraveno",
             Description = "Nový popis",
             Priority = TodoPriority.Low,
-            IsCompleted = true
+            IsCompleted = true,
+            UserId = "jan.novak"
         };
 
         var result = await _controller.Update(entity.Id, request, CancellationToken.None);
@@ -237,7 +307,7 @@ public sealed class TodosControllerTests
             .Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync((TodoItem?)null);
 
-        var result = await _controller.Update(id, new UpdateTodoItemRequest { Title = "X" }, CancellationToken.None);
+        var result = await _controller.Update(id, new UpdateTodoItemRequest { Title = "X", UserId = "jan.novak" }, CancellationToken.None);
 
         AssertNotFound(result);
         _repository.Verify(r => r.UpdateAsync(It.IsAny<TodoItem>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -254,7 +324,7 @@ public sealed class TodosControllerTests
             .Setup(r => r.UpdateAsync(entity, It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
 
-        var result = await _controller.Update(entity.Id, new UpdateTodoItemRequest { Title = "X" }, CancellationToken.None);
+        var result = await _controller.Update(entity.Id, new UpdateTodoItemRequest { Title = "X", UserId = "jan.novak" }, CancellationToken.None);
 
         AssertNotFound(result);
     }

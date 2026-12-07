@@ -25,6 +25,7 @@ public sealed class TodoMapperDueDateTests
         Priority = TodoPriority.Normal,
         CreatedAtUtc = Now,
         DueAtUtc = dueAtUtc,
+        UserId = "jan.novak",
         UpdatedAtUtc = Now
     };
 
@@ -33,7 +34,7 @@ public sealed class TodoMapperDueDateTests
     [Fact]
     public void ToEntity_WithDueAtUtc_SetsDueDate()
     {
-        var request = new CreateTodoItemRequest { Title = "Úkol", DueAtUtc = DueUtc };
+        var request = new CreateTodoItemRequest { Title = "Úkol", DueAtUtc = DueUtc, UserId = "jan.novak" };
 
         var entity = request.ToEntity(Now);
 
@@ -43,7 +44,7 @@ public sealed class TodoMapperDueDateTests
     [Fact]
     public void ToEntity_WithOffset_StoresSameInstantInUtc()
     {
-        var request = new CreateTodoItemRequest { Title = "Úkol", DueAtUtc = DuePrague };
+        var request = new CreateTodoItemRequest { Title = "Úkol", DueAtUtc = DuePrague, UserId = "jan.novak" };
 
         var entity = request.ToEntity(Now);
 
@@ -55,7 +56,7 @@ public sealed class TodoMapperDueDateTests
     [Fact]
     public void ToEntity_WithoutDueAtUtc_LeavesDueDateEmpty()
     {
-        var entity = new CreateTodoItemRequest { Title = "Úkol" }.ToEntity(Now);
+        var entity = new CreateTodoItemRequest { Title = "Úkol", UserId = "jan.novak" }.ToEntity(Now);
 
         Assert.Null(entity.DueAtUtc);
     }
@@ -66,7 +67,7 @@ public sealed class TodoMapperDueDateTests
     public void ApplyTo_WithDueAtUtc_ReplacesExistingDueDate()
     {
         var entity = CreateEntity(dueAtUtc: Now.AddDays(1));
-        var request = new UpdateTodoItemRequest { Title = "Úkol", DueAtUtc = DueUtc };
+        var request = new UpdateTodoItemRequest { Title = "Úkol", DueAtUtc = DueUtc, UserId = "jan.novak" };
 
         request.ApplyTo(entity, Now);
 
@@ -77,7 +78,7 @@ public sealed class TodoMapperDueDateTests
     public void ApplyTo_WithOffset_StoresSameInstantInUtc()
     {
         var entity = CreateEntity(dueAtUtc: null);
-        var request = new UpdateTodoItemRequest { Title = "Úkol", DueAtUtc = DuePrague };
+        var request = new UpdateTodoItemRequest { Title = "Úkol", DueAtUtc = DuePrague, UserId = "jan.novak" };
 
         request.ApplyTo(entity, Now);
 
@@ -90,7 +91,7 @@ public sealed class TodoMapperDueDateTests
     public void ApplyTo_WithNullDueAtUtc_ClearsExistingDueDate()
     {
         var entity = CreateEntity(dueAtUtc: DueUtc);
-        var request = new UpdateTodoItemRequest { Title = "Úkol", DueAtUtc = null };
+        var request = new UpdateTodoItemRequest { Title = "Úkol", DueAtUtc = null, UserId = "jan.novak" };
 
         request.ApplyTo(entity, Now);
 
@@ -98,8 +99,8 @@ public sealed class TodoMapperDueDateTests
     }
 
     [Theory]
-    [InlineData("""{"title":"Úkol","dueAtUtc":null}""")]
-    [InlineData("""{"title":"Úkol"}""")]
+    [InlineData("""{"title":"Úkol","userId":"jan.novak","dueAtUtc":null}""")]
+    [InlineData("""{"title":"Úkol","userId":"jan.novak"}""")]
     public void ApplyTo_JsonBodyWithNullOrMissingDueAtUtc_ClearsExistingDueDate(string json)
     {
         var entity = CreateEntity(dueAtUtc: DueUtc);
@@ -116,8 +117,8 @@ public sealed class TodoMapperDueDateTests
     [Fact]
     public void Requests_WithDueAtUtc_PassDataAnnotationsValidation()
     {
-        var create = new CreateTodoItemRequest { Title = "Úkol", DueAtUtc = DuePrague };
-        var update = new UpdateTodoItemRequest { Title = "Úkol", DueAtUtc = DuePrague };
+        var create = new CreateTodoItemRequest { Title = "Úkol", DueAtUtc = DuePrague, UserId = "jan.novak" };
+        var update = new UpdateTodoItemRequest { Title = "Úkol", DueAtUtc = DuePrague, UserId = "jan.novak" };
 
         Assert.True(Validator.TryValidateObject(create, new ValidationContext(create), null, validateAllProperties: true));
         Assert.True(Validator.TryValidateObject(update, new ValidationContext(update), null, validateAllProperties: true));

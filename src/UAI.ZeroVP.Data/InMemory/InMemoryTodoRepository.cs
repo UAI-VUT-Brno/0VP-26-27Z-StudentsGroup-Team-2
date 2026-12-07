@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
@@ -32,14 +33,36 @@ namespace UAI.ZeroVP.Data.InMemory;
 /// </summary>
 public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 {
+    private const string DefaultOwnerUserId = "team";
+
     // Same conventions as the API (camelCase, enums as strings), so the file is readable by hand.
     // Relaxed escaping keeps Czech diacritics as they are; the file is never embedded in HTML.
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        Converters = { new JsonStringEnumConverter() }
+        Converters = { new JsonStringEnumConverter() },
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver
+        {
+            Modifiers = { AllowMissingLegacyUserId }
+        }
     };
+
+    private static void AllowMissingLegacyUserId(JsonTypeInfo typeInfo)
+    {
+        if (typeInfo.Type != typeof(TodoItem))
+        {
+            return;
+        }
+
+        foreach (var property in typeInfo.Properties)
+        {
+            if (string.Equals(property.Name, "userId", StringComparison.OrdinalIgnoreCase))
+            {
+                property.IsRequired = false;
+            }
+        }
+    }
 
     // How long an operation waits for another instance holding the lock file before it gives up.
     private static readonly TimeSpan LockFileTimeout = TimeSpan.FromSeconds(10);
@@ -116,9 +139,14 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
         await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
         {
-            var loaded = await TryReadFileAsync(_storageFilePath, isStartup: true, cancellationToken);
+            var (loaded, backfilledOwners) = await TryReadFileAsync(_storageFilePath, isStartup: true, cancellationToken);
             if (loaded is not null)
             {
+                if (backfilledOwners)
+                {
+                    await WriteFileAsync(_storageFilePath, loaded, cancellationToken);
+                }
+
                 ReplaceItems(loaded);
                 _logger.LogInformation("Loaded {Count} tasks from {StorageFilePath}.", loaded.Count, _storageFilePath);
             }
@@ -406,11 +434,16 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// </summary>
     private async Task ReloadAsync(string storageFilePath, CancellationToken cancellationToken)
     {
-        var loaded = await TryReadFileAsync(storageFilePath, isStartup: false, cancellationToken);
+        var (loaded, backfilledOwners) = await TryReadFileAsync(storageFilePath, isStartup: false, cancellationToken);
         if (loaded is null)
         {
             _hasUnsavedChanges = true;
             return;
+        }
+
+        if (backfilledOwners)
+        {
+            await WriteFileAsync(storageFilePath, loaded, cancellationToken);
         }
 
         ReplaceItems(loaded);
@@ -456,7 +489,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// <summary>
     /// Reads the tasks from the file. Returns <c>null</c> when the file does not exist or is corrupted.
     /// </summary>
-    private async Task<List<TodoItem>?> TryReadFileAsync(string path, bool isStartup, CancellationToken cancellationToken)
+    private async Task<(List<TodoItem>? Items, bool BackfilledOwners)> TryReadFileAsync(string path, bool isStartup, CancellationToken cancellationToken)
     {
         List<TodoItem?>? items;
         try
@@ -475,21 +508,37 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
                 _logger.LogWarning("Storage file {StorageFilePath} has disappeared, keeping the tasks in memory.", path);
             }
 
-            return null;
+            return (null, false);
         }
         catch (JsonException ex)
         {
             _logger.LogError(ex, "Storage file {StorageFilePath} is corrupted, it will be replaced.", path);
-            return null;
+            return (null, false);
         }
 
         if (items is null || items.Any(item => item is null))
         {
             _logger.LogError("Storage file {StorageFilePath} does not contain a list of tasks, it will be replaced.", path);
-            return null;
+            return (null, false);
         }
 
-        return items.OfType<TodoItem>().ToList();
+        var loaded = items.OfType<TodoItem>().ToList();
+        bool backfilledOwners = false;
+        foreach (var item in loaded)
+        {
+            if (string.IsNullOrWhiteSpace(item.UserId))
+            {
+                item.UserId = DefaultOwnerUserId;
+                backfilledOwners = true;
+                _logger.LogWarning(
+                    "Task {TodoId} in {StorageFilePath} has no userId; assigning default owner '{DefaultOwner}'.",
+                    item.Id,
+                    path,
+                    DefaultOwnerUserId);
+            }
+        }
+
+        return (loaded, backfilledOwners);
     }
 
     /// <summary>
@@ -662,10 +711,10 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         }
 
         // team (shared tasks)
-        Add("Připravit ukázkové API", "Tři projekty: DTO, Data, API.", TodoPriority.High, isCompleted: true, now.AddDays(-2), "team");
-        Add("Napsat Dockerfile", "Vícefázový build nad SDK a runtime image.", TodoPriority.High, isCompleted: false, now.AddDays(-1), "team");
-        Add("Vyzkoušet docker compose", "Spustit API ve dvou replikách.", TodoPriority.Normal, isCompleted: false, now.AddHours(-3), "team", dueAtUtc: now.AddDays(2));
-        Add("Uklidit nepoužité image", "docker image prune", TodoPriority.Low, isCompleted: false, now.AddMinutes(-30), "team");
+        Add("Připravit ukázkové API", "Tři projekty: DTO, Data, API.", TodoPriority.High, isCompleted: true, now.AddDays(-2), DefaultOwnerUserId);
+        Add("Napsat Dockerfile", "Vícefázový build nad SDK a runtime image.", TodoPriority.High, isCompleted: false, now.AddDays(-1), DefaultOwnerUserId);
+        Add("Vyzkoušet docker compose", "Spustit API ve dvou replikách.", TodoPriority.Normal, isCompleted: false, now.AddHours(-3), DefaultOwnerUserId, dueAtUtc: now.AddDays(2));
+        Add("Uklidit nepoužité image", "docker image prune", TodoPriority.Low, isCompleted: false, now.AddMinutes(-30), DefaultOwnerUserId);
 
         // alice
         Add("Navrhnout MCP nástroje", "list_todos a get_todo, pouze pro čtení.", TodoPriority.High, isCompleted: true, now.AddDays(-5), "alice", dueAtUtc: now.AddDays(-3));

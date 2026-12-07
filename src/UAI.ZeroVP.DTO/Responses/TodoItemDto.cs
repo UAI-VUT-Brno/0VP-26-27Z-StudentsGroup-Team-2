@@ -41,7 +41,7 @@ public sealed record TodoItemDto
     /// <example>2026-10-19T09:00:00Z</example>
     public DateTimeOffset? DueAtUtc { get; init; }
 
-    /// <summary>Identifikátor uživatele, kterému úkol patří, nebo <c>null</c>.</summary>
+    /// <summary>Identifikátor uživatele, kterému úkol patří.</summary>
     /// <example>jan.novak</example>
-    public string? UserId { get; init; }
+    public required string UserId { get; init; }
 }

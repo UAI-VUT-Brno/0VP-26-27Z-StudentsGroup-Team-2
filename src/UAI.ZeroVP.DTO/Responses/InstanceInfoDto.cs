@@ -3,12 +3,12 @@
 /// <summary>
 /// Informace o běžící instanci API.
 /// Při souběžném běhu více instancí ukazuje, která z nich požadavek obsloužila.
-/// Každá instance drží úkoly ve vlastní paměti procesu; sdílený JSON soubor
-/// načte při startu a uloží při korektním vypnutí.
+/// Každá instance drží úkoly ve vlastní paměti procesu a sdílený JSON soubor
+/// průběžně synchronizuje (write-through).
 /// </summary>
 public sealed record InstanceInfoDto
 {
-    /// <summary>Jednoznačný identifikátor instance (z konfigurace InstanceId, jinak kombinace stroje a PID).</summary>
+    /// <summary>Jednoznačný identifikátor instance (z konfigurace InstanceId, jinak jméno stroje).</summary>
     /// <example>instance-1</example>
     public required string InstanceId { get; init; }
 
@@ -16,16 +16,12 @@ public sealed record InstanceInfoDto
     /// <example>zerovp-app-6d8b9</example>
     public required string MachineName { get; init; }
 
-    /// <summary>Identifikátor běžícího procesu (PID) – odliší více lokálních instancí na stejném stroji.</summary>
-    /// <example>12345</example>
-    public int ProcessId { get; init; }
-
     /// <summary>Název prostředí ASP.NET Core (Development / Production / ...).</summary>
     /// <example>Development</example>
     public required string Environment { get; init; }
 
-    /// <summary>Verze sestavení API.</summary>
-    /// <example>1.0.0</example>
+    /// <summary>Verze kontraktu API.</summary>
+    /// <example>v1</example>
     public required string Version { get; init; }
 
     /// <summary>Aktuální čas instance v UTC.</summary>

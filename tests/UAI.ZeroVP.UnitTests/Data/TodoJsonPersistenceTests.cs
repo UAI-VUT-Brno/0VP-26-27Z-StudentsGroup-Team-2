@@ -192,6 +192,76 @@ public sealed class TodoJsonPersistenceTests : IDisposable
     }
 
     [Fact]
+    public async Task InitializeAsync_LegacyItemsWithoutUserId_AssignsTeamOwnerAndLogsWarning()
+    {
+        var missingUserId = Guid.NewGuid();
+        var nullUserId = Guid.NewGuid();
+        var blankUserId = Guid.NewGuid();
+        var existingUserId = Guid.NewGuid();
+
+        WriteStorageFile($$"""
+            [
+              {
+                "id": "{{missingUserId}}",
+                "title": "Legacy without userId",
+                "priority": "Normal",
+                "isCompleted": false,
+                "createdAtUtc": "2026-10-20T08:00:00Z"
+              },
+              {
+                "id": "{{nullUserId}}",
+                "title": "Legacy with null userId",
+                "priority": "High",
+                "isCompleted": true,
+                "createdAtUtc": "2026-10-20T09:00:00Z",
+                "completedAtUtc": "2026-10-20T10:00:00Z",
+                "userId": null
+              },
+              {
+                "id": "{{blankUserId}}",
+                "title": "Legacy with blank userId",
+                "priority": "Low",
+                "isCompleted": false,
+                "createdAtUtc": "2026-10-20T11:00:00Z",
+                "userId": "   "
+              },
+              {
+                "id": "{{existingUserId}}",
+                "title": "Owned task",
+                "priority": "Normal",
+                "isCompleted": false,
+                "createdAtUtc": "2026-10-20T12:00:00Z",
+                "userId": "alice"
+              }
+            ]
+            """);
+
+        var repository = await CreateInitializedRepositoryAsync();
+
+        Assert.Equal(4, await repository.CountAsync());
+
+        var teamTasks = await repository.GetByUserIdAsync("team", TodoStatusFilter.All);
+        Assert.Equal(3, teamTasks.Count);
+        Assert.Contains(teamTasks, t => t.Id == missingUserId && t.UserId == "team");
+        Assert.Contains(teamTasks, t => t.Id == nullUserId && t.UserId == "team");
+        Assert.Contains(teamTasks, t => t.Id == blankUserId && t.UserId == "team");
+
+        var aliceTask = await repository.GetByIdAsync(existingUserId);
+        Assert.NotNull(aliceTask);
+        Assert.Equal("alice", aliceTask.UserId);
+
+        // Migration is persisted back on startup, so subsequent reads log no additional warnings.
+        VerifyLogged(LogLevel.Error, Times.Never());
+        VerifyLogged(LogLevel.Warning, Times.Exactly(3));
+
+        using var document = JsonDocument.Parse(File.ReadAllText(StorageFilePath));
+        var persisted = document.RootElement.EnumerateArray().ToList();
+        Assert.Equal(4, persisted.Count);
+        Assert.Equal(3, persisted.Count(e => e.GetProperty("userId").GetString() == "team"));
+        Assert.Single(persisted, e => e.GetProperty("userId").GetString() == "alice");
+    }
+
+    [Fact]
     public async Task InitializeAsync_CorruptedFile_SeedsSampleDataWhenEnabled()
     {
         WriteStorageFile("{ this is not json");

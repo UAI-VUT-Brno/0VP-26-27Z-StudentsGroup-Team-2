@@ -39,8 +39,9 @@ public sealed record RepeatTodoItemRequest
     [Range(1, 52, ErrorMessage = "Počet opakování musí být 1 až 52.")]
     public int RepeatCount { get; init; }
 
-    /// <summary>Volitelný identifikátor uživatele, kterému úkol patří, maximálně 200 znaků.</summary>
+    /// <summary>Identifikátor uživatele, kterému úkoly v řadě patří. Povinný, 1–200 znaků.</summary>
     /// <example>jan.novak</example>
-    [StringLength(200, ErrorMessage = "Identifikátor uživatele smí mít nejvýše 200 znaků.")]
-    public string? UserId { get; init; }
+    [Required(AllowEmptyStrings = false, ErrorMessage = "Identifikátor uživatele je povinný.")]
+    [StringLength(200, MinimumLength = 1, ErrorMessage = "Identifikátor uživatele musí mít 1 až 200 znaků.")]
+    public string UserId { get; init; } = string.Empty;
 }

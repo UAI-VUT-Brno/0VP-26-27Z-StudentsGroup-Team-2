@@ -37,7 +37,7 @@ public static class TodoMapper
         CreatedAtUtc = nowUtc,
         CompletedAtUtc = null,
         DueAtUtc = request.DueAtUtc?.ToUniversalTime(),
-        UserId = NormalizeUserId(request.UserId),
+        UserId = request.UserId.Trim(),
         UpdatedAtUtc = nowUtc
     };
 
@@ -53,7 +53,7 @@ public static class TodoMapper
             ?? throw new ArgumentException("FirstDueAtUtc je povinné.", nameof(request))).ToUniversalTime();
         var title = request.Title.Trim();
         var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
-        var userId = NormalizeUserId(request.UserId);
+        var userId = request.UserId.Trim();
 
         return Enumerable.Range(0, request.RepeatCount + 1)
             .Select(n => new TodoItem
@@ -82,14 +82,10 @@ public static class TodoMapper
         entity.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
         entity.Priority = request.Priority;
         entity.DueAtUtc = request.DueAtUtc?.ToUniversalTime();
-        entity.UserId = NormalizeUserId(request.UserId);
+        entity.UserId = request.UserId.Trim();
         entity.SetCompletionState(request.IsCompleted, nowUtc);
         entity.UpdatedAtUtc = nowUtc;
     }
-
-    /// <summary>Ořízne identifikátor uživatele; prázdná hodnota znamená „bez uživatele“ (<c>null</c>).</summary>
-    private static string? NormalizeUserId(string? userId) =>
-        string.IsNullOrWhiteSpace(userId) ? null : userId.Trim();
 
     /// <summary>Nastaví příznak dokončení a dopočítá čas dokončení.</summary>
     public static void SetCompletionState(this TodoItem entity, bool isCompleted, DateTimeOffset nowUtc)

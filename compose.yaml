@@ -29,6 +29,9 @@ services:
       InstanceId: api-1
       Todo__StorageFilePath: /app/data/todos.json
       Swagger__Enabled: "true"
+      # Read-only MCP server (/mcp) nemá autentizaci – v Production je výchozí vypnutý (404);
+      # pro lokální testování přes Docker Compose nastavte "true".
+      Mcp__Enabled: "false"
 
   api-2:
     <<: *api-base
@@ -39,6 +42,7 @@ services:
       InstanceId: api-2
       Todo__StorageFilePath: /app/data/todos.json
       Swagger__Enabled: "true"
+      Mcp__Enabled: "false"
 
 volumes:
   todo-data:

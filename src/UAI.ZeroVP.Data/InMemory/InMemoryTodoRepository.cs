@@ -140,9 +140,10 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
     /// <summary>
     /// Writes the tasks held in memory to <see cref="InMemoryTodoOptions.StorageFilePath"/>, but only when
-    /// the file does not contain them (it was deleted or corrupted while the application was running).
-    /// Every change is already written through, so in normal operation there is nothing to save; writing
-    /// unconditionally would overwrite newer changes of another instance sharing the file.
+    /// the file is still missing or corrupted (it was deleted or damaged while the application was running).
+    /// The file is read again under the lock first: when it is valid, it already holds the latest state
+    /// (possibly with newer changes of another instance sharing the file), so nothing is written.
+    /// Every change is already written through, so in normal operation there is nothing to save.
     /// Does nothing when no storage file is configured.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -157,6 +158,8 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
         await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
         {
+            await ReloadAsync(_storageFilePath, cancellationToken);
+
             if (!_hasUnsavedChanges)
             {
                 _logger.LogInformation("All tasks are already saved in {StorageFilePath}.", _storageFilePath);
@@ -399,6 +402,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// <summary>
     /// Replaces the tasks in memory with the content of the file. When the file is missing or corrupted,
     /// the tasks in memory are kept and marked as unsaved, so the next change or the shutdown writes them back.
+    /// After a successful load the tasks in memory match the file again, so they are marked as saved.
     /// </summary>
     private async Task ReloadAsync(string storageFilePath, CancellationToken cancellationToken)
     {
@@ -410,6 +414,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         }
 
         ReplaceItems(loaded);
+        _hasUnsavedChanges = false;
     }
 
     private void ReplaceItems(IEnumerable<TodoItem> items)

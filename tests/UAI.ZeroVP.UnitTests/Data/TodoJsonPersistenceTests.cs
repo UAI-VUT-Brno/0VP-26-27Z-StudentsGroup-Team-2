@@ -396,7 +396,32 @@ public sealed class TodoJsonPersistenceTests : IDisposable
         await repository.SaveToFileAsync();
 
         Assert.Equal(SeededItemCount, CountTasksInFile());
-        VerifyLogged(LogLevel.Warning, Times.Once());
+        // Logged by the read and again by SaveToFileAsync, which reads the file before deciding to write.
+        VerifyLogged(LogLevel.Warning, Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task SaveToFileAsync_AfterFileWasDeletedAndRecreatedByAnotherInstance_KeepsItsChanges()
+    {
+        var first = await CreateInitializedRepositoryAsync(seedSampleData: true);
+        var second = await CreateInitializedRepositoryAsync();
+        File.Delete(StorageFilePath);
+
+        // The first instance notices the missing file and marks its tasks as unsaved.
+        Assert.Equal(SeededItemCount, await first.CountAsync());
+
+        // The second instance recreates the file and writes twice.
+        var addedFirst = CreateItem("Added after the file was deleted");
+        var addedSecond = CreateItem("Added after the file was recreated");
+        await second.AddAsync(addedFirst);
+        await second.AddAsync(addedSecond);
+
+        await first.SaveToFileAsync();
+
+        var third = await CreateInitializedRepositoryAsync();
+        Assert.NotNull(await third.GetByIdAsync(addedFirst.Id));
+        Assert.NotNull(await third.GetByIdAsync(addedSecond.Id));
+        Assert.Equal(SeededItemCount + 2, await third.CountAsync());
     }
 
     [Fact]

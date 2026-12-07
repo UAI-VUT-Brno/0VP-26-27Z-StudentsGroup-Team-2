@@ -1,13 +1,20 @@
-﻿using System.Reflection;
+﻿using System.Net;
+using System.Net.Http.Json;
+using System.Reflection;
+using System.Text;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using UAI.ZeroVP.API.Controllers;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
+using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.DTO.Enums;
 using UAI.ZeroVP.DTO.Requests;
 using UAI.ZeroVP.DTO.Responses;
@@ -225,6 +232,35 @@ public sealed class TodosControllerTests
         var created = Assert.IsType<CreatedAtRouteResult>(result.Result);
         Assert.Equal(fromRepository.Id, created.RouteValues!["id"]);
         Assert.Equal(fromRepository.Id, Assert.IsType<TodoItemDto>(created.Value).Id);
+    }
+
+    [Fact]
+    public async Task Create_HttpPostWithoutUserId_ReturnsBadRequestValidationProblemDetails()
+    {
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.UseSetting("Todo:StorageFilePath", "");
+            builder.UseSetting("Todo:SeedSampleData", "false");
+            builder.ConfigureServices(services =>
+            {
+                services.PostConfigure<InMemoryTodoOptions>(options =>
+                {
+                    options.SeedSampleData = false;
+                    options.StorageFilePath = null;
+                });
+            });
+        });
+
+        using var client = factory.CreateClient();
+        using var content = new StringContent("""{"title":"Úkol bez vlastníka"}""", Encoding.UTF8, "application/json");
+
+        using var response = await client.PostAsync("/api/todos", content);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.True(problem.Errors.ContainsKey("UserId"));
     }
 
     // --- Update -----------------------------------------------------------------

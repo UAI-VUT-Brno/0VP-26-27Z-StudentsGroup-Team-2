@@ -139,9 +139,14 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
         await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
         {
-            var loaded = await TryReadFileAsync(_storageFilePath, isStartup: true, cancellationToken);
+            var (loaded, backfilledOwners) = await TryReadFileAsync(_storageFilePath, isStartup: true, cancellationToken);
             if (loaded is not null)
             {
+                if (backfilledOwners)
+                {
+                    await WriteFileAsync(_storageFilePath, loaded, cancellationToken);
+                }
+
                 ReplaceItems(loaded);
                 _logger.LogInformation("Loaded {Count} tasks from {StorageFilePath}.", loaded.Count, _storageFilePath);
             }
@@ -429,11 +434,16 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// </summary>
     private async Task ReloadAsync(string storageFilePath, CancellationToken cancellationToken)
     {
-        var loaded = await TryReadFileAsync(storageFilePath, isStartup: false, cancellationToken);
+        var (loaded, backfilledOwners) = await TryReadFileAsync(storageFilePath, isStartup: false, cancellationToken);
         if (loaded is null)
         {
             _hasUnsavedChanges = true;
             return;
+        }
+
+        if (backfilledOwners)
+        {
+            await WriteFileAsync(storageFilePath, loaded, cancellationToken);
         }
 
         ReplaceItems(loaded);
@@ -479,7 +489,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// <summary>
     /// Reads the tasks from the file. Returns <c>null</c> when the file does not exist or is corrupted.
     /// </summary>
-    private async Task<List<TodoItem>?> TryReadFileAsync(string path, bool isStartup, CancellationToken cancellationToken)
+    private async Task<(List<TodoItem>? Items, bool BackfilledOwners)> TryReadFileAsync(string path, bool isStartup, CancellationToken cancellationToken)
     {
         List<TodoItem?>? items;
         try
@@ -498,26 +508,28 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
                 _logger.LogWarning("Storage file {StorageFilePath} has disappeared, keeping the tasks in memory.", path);
             }
 
-            return null;
+            return (null, false);
         }
         catch (JsonException ex)
         {
             _logger.LogError(ex, "Storage file {StorageFilePath} is corrupted, it will be replaced.", path);
-            return null;
+            return (null, false);
         }
 
         if (items is null || items.Any(item => item is null))
         {
             _logger.LogError("Storage file {StorageFilePath} does not contain a list of tasks, it will be replaced.", path);
-            return null;
+            return (null, false);
         }
 
         var loaded = items.OfType<TodoItem>().ToList();
+        bool backfilledOwners = false;
         foreach (var item in loaded)
         {
             if (string.IsNullOrWhiteSpace(item.UserId))
             {
                 item.UserId = DefaultOwnerUserId;
+                backfilledOwners = true;
                 _logger.LogWarning(
                     "Task {TodoId} in {StorageFilePath} has no userId; assigning default owner '{DefaultOwner}'.",
                     item.Id,
@@ -526,7 +538,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
             }
         }
 
-        return loaded;
+        return (loaded, backfilledOwners);
     }
 
     /// <summary>

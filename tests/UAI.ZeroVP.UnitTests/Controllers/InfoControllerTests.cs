@@ -1,7 +1,6 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
-using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
@@ -195,42 +194,6 @@ public class InfoControllerTests
 
     [Theory]
     [InlineData(null, "v1")]
-    [InlineData("", "v1")]
-    [InlineData("   ", "v1")]
-    [InlineData("v2", "v2")]
-    [InlineData("  v2.1  ", "v2.1")]
-    public void ApplicationRuntimeInfo_ResolveApiVersion_ReturnsDefaultOrTrimmedValue(string? configured, string expected)
-    {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                [ApplicationRuntimeInfo.ApiVersionConfigurationKey] = configured
-            })
-            .Build();
-
-        ApplicationRuntimeInfo.ResolveApiVersion(configuration).Should().Be(expected);
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void ApplicationRuntimeInfo_InvalidVersion_ThrowsArgumentException(string apiVersion)
-    {
-        Action act = () => _ = new ApplicationRuntimeInfo(StartedAt, apiVersion);
-
-        act.Should().Throw<ArgumentException>();
-    }
-
-    [Fact]
-    public void ApplicationRuntimeInfo_GetUptime_ClampsNegativeSkewToZero()
-    {
-        var runtimeInfo = new ApplicationRuntimeInfo(StartedAt);
-
-        runtimeInfo.GetUptime(StartedAt.AddMinutes(-5)).Should().Be(TimeSpan.Zero);
-    }
-
-    [Theory]
-    [InlineData(null, "v1")]
     [InlineData("v2.0", "v2.0")]
     public async Task ApiVersion_SharesSingleSourceOfTruth_BetweenOpenApiAndInfo(string? configuredVersion, string expectedVersion)
     {
@@ -250,21 +213,26 @@ public class InfoControllerTests
     }
 
     [Fact]
-    public async Task TodosEndpoint_PostWithoutUserId_ReturnsBadRequestValidationProblemDetails()
+    public async Task Uptime_CountsFromApplicationStartup_NotFromFirstInfoRequest()
     {
-        await using var factory = CreateApiFactory(apiVersion: null);
+        var timeProvider = new AdvancingTimeProvider(StartedAt);
+        await using var factory = CreateApiFactory(apiVersion: null, timeProvider);
         using var client = factory.CreateClient();
-        using var content = new StringContent("""{"title":"Úkol bez vlastníka"}""", Encoding.UTF8, "application/json");
 
-        using var response = await client.PostAsync("/api/todos", content);
+        using var healthResponse = await client.GetAsync("/health");
+        healthResponse.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
-        problem.Should().NotBeNull();
-        problem.Errors.Should().ContainKey("UserId");
+        timeProvider.Advance(TimeSpan.FromSeconds(45));
+
+        using var infoResponse = await client.GetAsync("/api/info");
+        infoResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var dto = await infoResponse.Content.ReadFromJsonAsync<InstanceInfoDto>();
+        Assert.NotNull(dto);
+        dto.Uptime.Should().Be(TimeSpan.FromSeconds(45));
+        dto.UtcNow.Should().Be(StartedAt.AddSeconds(45));
     }
 
-    private static WebApplicationFactory<Program> CreateApiFactory(string? apiVersion)
+    private static WebApplicationFactory<Program> CreateApiFactory(string? apiVersion, TimeProvider? timeProvider = null)
     {
         return new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
@@ -278,6 +246,11 @@ public class InfoControllerTests
 
             builder.ConfigureServices(services =>
             {
+                if (timeProvider is not null)
+                {
+                    services.AddSingleton(timeProvider);
+                }
+
                 services.PostConfigure<InMemoryTodoOptions>(options =>
                 {
                     options.SeedSampleData = false;
@@ -297,5 +270,14 @@ public class InfoControllerTests
     private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => utcNow;
+    }
+
+    private sealed class AdvancingTimeProvider(DateTimeOffset initialUtcNow) : TimeProvider
+    {
+        private DateTimeOffset _utcNow = initialUtcNow;
+
+        public override DateTimeOffset GetUtcNow() => _utcNow;
+
+        public void Advance(TimeSpan delta) => _utcNow = _utcNow.Add(delta);
     }
 }

@@ -238,8 +238,6 @@ public sealed class TodoJsonPersistenceTests : IDisposable
 
         var repository = await CreateInitializedRepositoryAsync();
 
-        VerifyLogged(LogLevel.Error, Times.Never());
-        VerifyLogged(LogLevel.Warning, Times.Exactly(3));
         Assert.Equal(4, await repository.CountAsync());
 
         var teamTasks = await repository.GetByUserIdAsync("team", TodoStatusFilter.All);
@@ -251,6 +249,16 @@ public sealed class TodoJsonPersistenceTests : IDisposable
         var aliceTask = await repository.GetByIdAsync(existingUserId);
         Assert.NotNull(aliceTask);
         Assert.Equal("alice", aliceTask.UserId);
+
+        // Migration is persisted back on startup, so subsequent reads log no additional warnings.
+        VerifyLogged(LogLevel.Error, Times.Never());
+        VerifyLogged(LogLevel.Warning, Times.Exactly(3));
+
+        using var document = JsonDocument.Parse(File.ReadAllText(StorageFilePath));
+        var persisted = document.RootElement.EnumerateArray().ToList();
+        Assert.Equal(4, persisted.Count);
+        Assert.Equal(3, persisted.Count(e => e.GetProperty("userId").GetString() == "team"));
+        Assert.Single(persisted, e => e.GetProperty("userId").GetString() == "alice");
     }
 
     [Fact]

@@ -106,6 +106,9 @@ try
 
     var app = builder.Build();
 
+    // Eagerly initialize startup timestamp before any HTTP request is served.
+    _ = app.Services.GetRequiredService<ApplicationRuntimeInfo>();
+
     // Swagger UI a /mcp jsou ve vývoji zapnuté; v kontejneru (prostředí Production) se dají
     // zapnout proměnnými prostředí Swagger__Enabled=true a Mcp__Enabled=true.
     var swaggerEnabled = app.Configuration.GetValue("Swagger:Enabled", app.Environment.IsDevelopment());

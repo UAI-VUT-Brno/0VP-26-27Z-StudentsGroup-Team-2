@@ -42,12 +42,13 @@ src/
 ├─ UAI.ZeroVP.Data/                 entita, ITodoRepository, paměťové úložiště + JSON perzistence
 └─ UAI.ZeroVP.API/                  kontrolery, mapování, middleware, MCP nástroje, Program.cs
 tests/
-├─ UAI.ZeroVP.UnitTests/            xUnit + Moq – unit a integrační testy (245 testů)
+├─ UAI.ZeroVP.UnitTests/            xUnit + Moq – unit a integrační testy (247 testů)
 │  ├─ Controllers/                  testy kontrolerů
 │  ├─ Data/                         repozitář a JSON perzistence
 │  ├─ Mapping/                      TodoMapper, validace DTO, úkoly uživatele
 │  ├─ Mcp/                          MCP nástroje a integrační testy /mcp
 │  ├─ Middleware/                   ResponseTimeMiddleware
+│  ├─ Runtime/                      ApplicationRuntimeInfo
 │  └─ Fixtures/                     sdílený McpTestFixture
 └─ load-tests/                      zátěžové testy k6
 docs/
@@ -171,18 +172,20 @@ Sestavení samotného image: `docker build -t zerovp .` (vždy z kořene repozit
 
 | Metoda | Cesta | Popis |
 |---|---|---|
-| `GET` | `/api/todos` | Seznam úkolů; volitelné filtry `?isCompleted=true\|false` a `?userId=...` (`200 OK`, `500` + `ProblemDetails`) |
+| `GET` | `/api/todos` | Seznam úkolů; volitelné filtry `?isCompleted=true\|false` a `?userId=...` (`200 OK`) |
 | `GET` | `/api/todos/{id}` | Detail úkolu (`200 OK`, nebo `404` + `ProblemDetails`, pokud neexistuje) |
 | `POST` | `/api/todos` | Založení úkolu → `201 Created` + hlavička `Location` (`400` + `ValidationProblemDetails`) |
 | `POST` | `/api/todos/repeat` | Založení týdenní řady úkolů → `201 Created` (`400` + `ValidationProblemDetails`) |
 | `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu → `200 OK` (nalezen a upraven), `404` + `ProblemDetails` (nic k úpravě), `400` + `ValidationProblemDetails` |
 | `POST` | `/api/todos/{id}/complete` | Označení úkolu za dokončený → `200 OK` (nalezen a dokončen), `404` + `ProblemDetails` (neexistuje) |
 | `DELETE` | `/api/todos/{id}` | Smazání úkolu → `204 No Content` (nalezen a smazán), `404` + `ProblemDetails` (nic ke smazání) |
-| `GET` | `/api/info` | Informace o instanci (`instanceId`, `machineName`, prostředí, `version` z `Api:Version`, `uptime`, počet úkolů; `500` + `ProblemDetails`) |
+| `GET` | `/api/info` | Informace o instanci (`instanceId`, `machineName`, prostředí, `version` z `Api:Version`, `uptime`, počet úkolů) |
 | `GET` | `/health` | Kontrola zdraví (text `Healthy`) – volá ji `HEALTHCHECK` v Dockerfile; ve specifikaci OpenAPI není |
 | `GET` | `/swagger` | Swagger UI |
 | `GET` | `/openapi/v1.json` | Specifikace OpenAPI (verze z `Api:Version`, výchozí `v1`) |
 | `POST` | `/mcp` | Read-only MCP server pro AI asistenty (zapnuto jen při `Mcp:Enabled = true`) – viz [`docs/mcp.md`](docs/mcp.md) |
+
+Všechny akce `/api/todos` a `/api/info` navíc při neočekávané chybě serveru vrací `500` + `ProblemDetails` (RFC 9457).
 
 Připravené požadavky k odzkoušení jsou v souboru [`src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`](src/UAI.ZeroVP.API/UAI.ZeroVP.API.http).
 
@@ -290,7 +293,7 @@ nastavení VS Code/GitHub Copilot a Antigravity a poznámka ke škálování.
 
 ### Unit a integrační testy
 
-Projekt `tests/UAI.ZeroVP.UnitTests` (xUnit, Moq) obsahuje **245 testů**: repozitář, JSON perzistenci,
+Projekt `tests/UAI.ZeroVP.UnitTests` (xUnit, Moq) obsahuje **247 testů**: repozitář, JSON perzistenci,
 mapování, kontrolery, middleware, MCP nástroje a integrační testy endpointu `/mcp`.
 
 ```bash
@@ -337,7 +340,7 @@ a `fix/**` a u každého pull requestu do `main`. Na `ubuntu-latest` s .NET `10.
 1. `dotnet restore` s cachováním NuGet balíčků,
 2. **bezpečnostní kontrolu** zranitelných balíčků (`dotnet list ... package --vulnerable --include-transitive`); nalezená zranitelnost shodí běh,
 3. `dotnet build` v Release,
-4. `dotnet test` v Release – všech 245 testů.
+4. `dotnet test` v Release – všech 247 testů.
 
 Novější push do stejné větve zruší starší, ještě běžící běh.
 

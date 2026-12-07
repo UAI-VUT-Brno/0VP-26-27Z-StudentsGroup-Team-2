@@ -2,6 +2,7 @@
 using Microsoft.OpenApi;
 using UAI.ZeroVP.API.Mcp;
 using UAI.ZeroVP.API.Middleware;
+using UAI.ZeroVP.API.Runtime;
 using UAI.ZeroVP.Data.DependencyInjection;
 using UAI.ZeroVP.Data.InMemory;
 using Serilog;
@@ -60,8 +61,13 @@ try
     // Jednotné chybové odpovědi ve formátu ProblemDetails (RFC 9457).
     builder.Services.AddProblemDetails();
 
+    // Jednotný zdroj pravdy pro verzi API – čte se jednou a sdílí se mezi OpenAPI a /api/info.
+    var apiVersion = ApplicationRuntimeInfo.ResolveApiVersion(builder.Configuration);
+
     // Zdroj času jako služba – kontrolery i repozitář si ho berou z DI.
     builder.Services.AddSingleton(TimeProvider.System);
+    builder.Services.AddSingleton(sp =>
+        new ApplicationRuntimeInfo(sp.GetRequiredService<TimeProvider>().GetUtcNow(), apiVersion));
 
     // Datová vrstva: paměťové úložiště. Nastavení se čte ze sekce "Todo",
     // v kontejneru ho lze přepsat proměnnou prostředí Todo__SeedSampleData.
@@ -87,10 +93,11 @@ try
             document.Info = new OpenApiInfo
             {
                 Title = "UAI.ZeroVP – ToDo API",
-                Version = "v1",
+                Version = apiVersion,
                 Description = "Ukázkové ToDo API (3vrstvá architektura DTO ← Data ← API). "
-                            + "Úkoly se drží v paměti procesu a při korektním vypnutí se ukládají "
-                            + "do JSON souboru (Todo:StorageFilePath). Read-only MCP server je na /mcp."
+                            + "Úkoly se drží v paměti procesu a při každé změně se průběžně ukládají "
+                            + "do sdíleného JSON souboru (Todo:StorageFilePath). "
+                            + "Read-only MCP server je na /mcp (zapíná se přes Mcp:Enabled)."
             };
 
             return Task.CompletedTask;
@@ -99,9 +106,10 @@ try
 
     var app = builder.Build();
 
-    // Swagger UI je ve vývoji zapnutý; v kontejneru (prostředí Production) se dá
-    // zapnout proměnnou prostředí Swagger__Enabled=true.
+    // Swagger UI a /mcp jsou ve vývoji zapnuté; v kontejneru (prostředí Production) se dají
+    // zapnout proměnnými prostředí Swagger__Enabled=true a Mcp__Enabled=true.
     var swaggerEnabled = app.Configuration.GetValue("Swagger:Enabled", app.Environment.IsDevelopment());
+    var mcpEnabled = app.Configuration.GetValue("Mcp:Enabled", app.Environment.IsDevelopment());
 
     // --- HTTP pipeline --------------------------------------------------------
 
@@ -128,7 +136,7 @@ try
         // Interaktivní dokumentace nad tímto popisem – http://localhost:5258/swagger
         app.UseSwaggerUI(options =>
         {
-            options.SwaggerEndpoint("/openapi/v1.json", "UAI.ZeroVP – ToDo API v1");
+            options.SwaggerEndpoint("/openapi/v1.json", $"UAI.ZeroVP – ToDo API {apiVersion}");
             options.RoutePrefix = "swagger";
             options.DocumentTitle = "UAI.ZeroVP – ToDo API";
         });
@@ -136,7 +144,11 @@ try
 
     app.MapHealthChecks("/health");
     app.MapControllers();
-    app.MapMcp("/mcp");
+
+    if (mcpEnabled)
+    {
+        app.MapMcp("/mcp");
+    }
 
     // Kořen vede na Swagger, ať má "docker run" hned co ukázat.
     // Když je Swagger vypnutý, přesměruje rovnou na seznam úkolů.

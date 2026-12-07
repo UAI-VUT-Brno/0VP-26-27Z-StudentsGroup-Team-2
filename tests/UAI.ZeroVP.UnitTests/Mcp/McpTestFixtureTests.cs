@@ -26,6 +26,7 @@ public sealed class McpTestFixtureTests
         {
             Id = Guid.NewGuid(),
             Title = "Written via fixture.Services",
+            UserId = "team",
             CreatedAtUtc = DateTimeOffset.UtcNow
         });
 

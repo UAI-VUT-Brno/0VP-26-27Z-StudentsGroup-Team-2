@@ -20,7 +20,8 @@ public sealed class TodoMapperRepeatTests
         Description = "  Týdenní shrnutí  ",
         Priority = TodoPriority.High,
         FirstDueAtUtc = firstDueAtUtc ?? FirstDue,
-        RepeatCount = repeatCount
+        RepeatCount = repeatCount,
+        UserId = "jan.novak"
     };
 
     private static bool IsValid(RepeatTodoItemRequest request) =>
@@ -112,7 +113,7 @@ public sealed class TodoMapperRepeatTests
     [Fact]
     public void ToDto_TaskCreatedWithoutDueDate_HasNullDueAtUtc()
     {
-        var entity = new CreateTodoItemRequest { Title = "Úkol" }.ToEntity(Now);
+        var entity = new CreateTodoItemRequest { Title = "Úkol", UserId = "jan.novak" }.ToEntity(Now);
 
         Assert.Null(entity.ToDto().DueAtUtc);
     }

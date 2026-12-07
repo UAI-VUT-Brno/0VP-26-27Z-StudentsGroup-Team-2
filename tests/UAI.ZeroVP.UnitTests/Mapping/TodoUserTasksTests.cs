@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -21,7 +22,7 @@ public sealed class TodoUserTasksTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 26, 12, 0, 0, TimeSpan.Zero);
 
-    private static TodoItem CreateItem(string? userId = null, bool isCompleted = false) => new()
+    private static TodoItem CreateItem(string userId = "jan.novak", bool isCompleted = false) => new()
     {
         Id = Guid.NewGuid(),
         Title = "Úkol",
@@ -36,10 +37,7 @@ public sealed class TodoUserTasksTests
     [Theory]
     [InlineData("jan.novak", "jan.novak")]
     [InlineData("  jan.novak  ", "jan.novak")]
-    [InlineData("   ", null)]
-    [InlineData("", null)]
-    [InlineData(null, null)]
-    public void CreateRequest_ToEntity_TrimsUserId_OrStoresNull(string? input, string? expected)
+    public void CreateRequest_ToEntity_TrimsUserId(string input, string expected)
     {
         var entity = new CreateTodoItemRequest { Title = "Úkol", UserId = input }.ToEntity(Now);
 
@@ -64,18 +62,21 @@ public sealed class TodoUserTasksTests
     }
 
     [Fact]
-    public void RepeatRequest_ToEntities_WithoutUserId_LeavesNull()
+    public void RepeatRequest_WithoutUserId_FailsValidation()
     {
         var request = new RepeatTodoItemRequest { Title = "Report", FirstDueAtUtc = Now, RepeatCount = 1 };
+        var results = new List<ValidationResult>();
 
-        Assert.All(request.ToEntities(Now), e => Assert.Null(e.UserId));
+        var isValid = Validator.TryValidateObject(request, new ValidationContext(request), results, validateAllProperties: true);
+
+        Assert.False(isValid);
+        Assert.Contains(results, r => r.MemberNames.Contains(nameof(RepeatTodoItemRequest.UserId)));
     }
 
     [Theory]
     [InlineData(" petr ", "petr")]
-    [InlineData(null, null)]
-    [InlineData("  ", null)]
-    public void UpdateRequest_ApplyTo_OverwritesUserId(string? input, string? expected)
+    [InlineData("jan.novak", "jan.novak")]
+    public void UpdateRequest_ApplyTo_OverwritesUserId(string input, string expected)
     {
         var entity = CreateItem(userId: "puvodni");
 
@@ -90,17 +91,57 @@ public sealed class TodoUserTasksTests
         Assert.Equal("jan.novak", CreateItem(userId: "jan.novak").Clone().UserId);
     }
 
-    [Theory]
-    [InlineData("jan.novak")]
-    [InlineData(null)]
-    public void ToDto_MapsUserId(string? userId)
+    [Fact]
+    public void ToDto_MapsUserId()
     {
-        Assert.Equal(userId, CreateItem(userId).ToDto().UserId);
+        Assert.Equal("jan.novak", CreateItem("jan.novak").ToDto().UserId);
     }
 
     // --- Validace DTO -------------------------------------------------------------
 
     [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Requests_MissingOrBlankUserId_FailValidation(string userId)
+    {
+        object[] requests =
+        [
+            new CreateTodoItemRequest { Title = "Úkol", UserId = userId },
+            new UpdateTodoItemRequest { Title = "Úkol", UserId = userId },
+            new RepeatTodoItemRequest { Title = "Úkol", FirstDueAtUtc = Now, RepeatCount = 1, UserId = userId }
+        ];
+
+        foreach (var request in requests)
+        {
+            var results = new List<ValidationResult>();
+            var isValid = Validator.TryValidateObject(request, new ValidationContext(request), results, validateAllProperties: true);
+
+            Assert.False(isValid);
+            Assert.Contains(results, r => r.MemberNames.Contains("UserId"));
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"title":"Úkol"}""")]
+    [InlineData("""{"title":"Úkol","userId":null}""")]
+    public void JsonDeserializedRequests_WithoutUserId_FailValidation(string json)
+    {
+        var create = JsonSerializer.Deserialize<CreateTodoItemRequest>(json, JsonSerializerOptions.Web);
+        var update = JsonSerializer.Deserialize<UpdateTodoItemRequest>(json, JsonSerializerOptions.Web);
+
+        Assert.NotNull(create);
+        Assert.NotNull(update);
+
+        var createResults = new List<ValidationResult>();
+        var updateResults = new List<ValidationResult>();
+        Assert.False(Validator.TryValidateObject(create, new ValidationContext(create), createResults, validateAllProperties: true));
+        Assert.False(Validator.TryValidateObject(update, new ValidationContext(update), updateResults, validateAllProperties: true));
+        Assert.Contains(createResults, r => r.MemberNames.Contains(nameof(CreateTodoItemRequest.UserId)));
+        Assert.Contains(updateResults, r => r.MemberNames.Contains(nameof(UpdateTodoItemRequest.UserId)));
+    }
+
+    [Theory]
+    [InlineData(1, true)]
     [InlineData(200, true)]
     [InlineData(201, false)]
     public void Requests_ValidateUserIdMaxLength(int length, bool expectedValid)

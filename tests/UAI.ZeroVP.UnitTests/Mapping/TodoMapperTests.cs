@@ -25,6 +25,7 @@ public sealed class TodoMapperTests
         IsCompleted = isCompleted,
         CreatedAtUtc = CreatedAt,
         CompletedAtUtc = completedAtUtc,
+        UserId = "jan.novak",
         UpdatedAtUtc = CreatedAt
     };
 
@@ -45,6 +46,7 @@ public sealed class TodoMapperTests
         Assert.True(dto.IsCompleted);
         Assert.Equal(CreatedAt, dto.CreatedAtUtc);
         Assert.Equal(Now, dto.CompletedAtUtc);
+        Assert.Equal("jan.novak", dto.UserId);
     }
 
     [Fact]
@@ -62,7 +64,8 @@ public sealed class TodoMapperTests
         {
             Title = "Nakoupit",
             Description = "Mléko",
-            Priority = TodoPriority.Low
+            Priority = TodoPriority.Low,
+            UserId = "jan.novak"
         };
 
         var entity = request.ToEntity(Now);
@@ -80,7 +83,7 @@ public sealed class TodoMapperTests
     [Fact]
     public void ToEntity_GeneratesUniqueIdForEachCall()
     {
-        var request = new CreateTodoItemRequest { Title = "Úkol" };
+        var request = new CreateTodoItemRequest { Title = "Úkol", UserId = "jan.novak" };
 
         Assert.NotEqual(request.ToEntity(Now).Id, request.ToEntity(Now).Id);
     }
@@ -88,7 +91,7 @@ public sealed class TodoMapperTests
     [Fact]
     public void ToEntity_TrimsTitleAndDescription()
     {
-        var request = new CreateTodoItemRequest { Title = "  Nakoupit  ", Description = "  Mléko  " };
+        var request = new CreateTodoItemRequest { Title = "  Nakoupit  ", Description = "  Mléko  ", UserId = "jan.novak" };
 
         var entity = request.ToEntity(Now);
 
@@ -102,7 +105,7 @@ public sealed class TodoMapperTests
     [InlineData("   ")]
     public void ToEntity_BlankDescription_BecomesNull(string? description)
     {
-        var request = new CreateTodoItemRequest { Title = "Úkol", Description = description };
+        var request = new CreateTodoItemRequest { Title = "Úkol", Description = description, UserId = "jan.novak" };
 
         Assert.Null(request.ToEntity(Now).Description);
     }
@@ -110,7 +113,7 @@ public sealed class TodoMapperTests
     [Fact]
     public void ToEntity_DefaultPriority_IsNormal()
     {
-        var request = new CreateTodoItemRequest { Title = "Úkol" };
+        var request = new CreateTodoItemRequest { Title = "Úkol", UserId = "jan.novak" };
 
         Assert.Equal(TodoPriority.Normal, request.ToEntity(Now).Priority);
     }
@@ -127,7 +130,8 @@ public sealed class TodoMapperTests
             Title = "  Nový název  ",
             Description = "   ",
             Priority = TodoPriority.High,
-            IsCompleted = true
+            IsCompleted = true,
+            UserId = "jan.novak"
         };
 
         request.ApplyTo(entity, Now);

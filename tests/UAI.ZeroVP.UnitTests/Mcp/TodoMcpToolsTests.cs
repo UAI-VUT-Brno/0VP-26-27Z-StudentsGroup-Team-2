@@ -24,7 +24,7 @@ public sealed class TodoMcpToolsTests
         _tools = new TodoMcpTools(_repository.Object);
     }
 
-    private static TodoItem CreateEntity(string title, bool isCompleted = false, string? userId = null) => new()
+    private static TodoItem CreateEntity(string title, bool isCompleted = false, string userId = "team") => new()
     {
         Id = Guid.NewGuid(),
         Title = title,
@@ -50,7 +50,7 @@ public sealed class TodoMcpToolsTests
         Assert.Equal(items.Select(i => i.Id), result.Select(d => d.Id));
         Assert.Equal(["First", "Second"], result.Select(d => d.Title));
         Assert.Equal([false, true], result.Select(d => d.IsCompleted));
-        Assert.Equal(["alice", null], result.Select(d => d.UserId));
+        Assert.Equal(["alice", "team"], result.Select(d => d.UserId));
         _repository.VerifyAll();
     }
 

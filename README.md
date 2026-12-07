@@ -40,7 +40,16 @@ src/
 │  ├─ Responses/                    výstupní DTO (TodoItemDto, InstanceInfoDto)
 │  └─ Enums/                        výčet TodoPriority
 ├─ UAI.ZeroVP.Data/                 entita, ITodoRepository, paměťové úložiště + JSON perzistence
-└─ UAI.ZeroVP.API/                  kontrolery, mapování, middleware, MCP nástroje, Program.cs
+│  ├─ Abstractions/                 ITodoRepository, výčet TodoStatusFilter
+│  ├─ Entities/                     record TodoItem, rozšiřující metoda Clone()
+│  ├─ InMemory/                     InMemoryTodoRepository, InMemoryTodoOptions, TodoStorageHostedService
+│  └─ DependencyInjection/          registrace AddInMemoryTodoData
+└─ UAI.ZeroVP.API/                  Program.cs (služby, pipeline, Serilog)
+   ├─ Controllers/                  TodosController, InfoController
+   ├─ Mapping/                      TodoMapper, převod ?isCompleted na TodoStatusFilter
+   ├─ Mcp/                          read-only MCP nástroje TodoMcpTools
+   ├─ Middleware/                   ResponseTimeMiddleware
+   └─ Runtime/                      ApplicationRuntimeInfo (verze API, čas startu)
 tests/
 ├─ UAI.ZeroVP.UnitTests/            xUnit + Moq – unit a integrační testy (247 testů)
 │  ├─ Controllers/                  testy kontrolerů
@@ -119,6 +128,21 @@ umí **trvale ukládat do JSON souboru**, takže úkoly přežijí restart aplik
 * **Vypnutí:** `TodoStorageHostedService.StopAsync` zapíše jen úkoly, které se nepodařilo uložit za běhu
   (např. když někdo soubor za běhu smazal). Běžně je vše uložené a soubor se nepřepisuje.
 
+## Logování
+
+Za rozhraním `ILogger<T>` je **Serilog**. `Program.cs` volá `builder.Host.UseSerilog()`, takže všechny
+`ILogger<T>` v aplikaci (kontrolery, repozitář, `TodoStorageHostedService`, middleware) i logy ASP.NET Core
+jdou přes Serilog. Ten zapisuje:
+
+* **do konzole** – v Dockeru je vidí `docker compose logs`,
+* **do souboru** `app-YYYYMMDD.log` (každý den nový soubor) ve složce s daty aplikace:
+  * Windows: `%LOCALAPPDATA%\UAI.ZeroVP\logs` (např. `C:\Users\<uživatel>\AppData\Local\UAI.ZeroVP\logs`),
+  * Linux a kontejner: `~/.local/share/UAI.ZeroVP/logs` (v kontejneru tedy uvnitř kontejneru, ne na sdíleném svazku),
+  * když složku nejde určit, složka `logs` vedle aplikace.
+
+Loguje se od úrovně `Information`, u `Microsoft.AspNetCore` až od `Warning`. Každý HTTP požadavek
+zapíše jeden řádek přes `UseSerilogRequestLogging`.
+
 ## Spuštění
 
 ### Jedna instance
@@ -193,7 +217,7 @@ Připravené požadavky k odzkoušení jsou v souboru [`src/UAI.ZeroVP.API/UAI.Z
 
 Každý úkol musí mít vlastníka `userId` (např. uživatelské jméno nebo e-mail):
 * **DTO a validace:** pole `userId` je povinné v `TodoItemDto`, `CreateTodoItemRequest`, `RepeatTodoItemRequest` a `UpdateTodoItemRequest` (`[Required]`, `1–200` znaků přes `[StringLength(200, MinimumLength = 1)]`). Chybějící nebo prázdné `userId` vrátí `400 ValidationProblemDetails`.
-* **Normalizace a zpětná kompatibilita:** okrajové mezery se při mapování ořežou (`Trim()`). Pokud se načte starší soubor `todos.json` se záznamy bez `userId`, aplikace je zaloguje jako varování a přiřadí jim výchozího vlastníka `"team"`.
+* **Normalizace a zpětná kompatibilita:** okrajové mezery se při mapování ořežou (`Trim()`). Pokud se načte starší soubor `todos.json` se záznamy bez `userId`, aplikace je zaloguje jako varování, přiřadí jim výchozího vlastníka `"team"` a doplněný soubor hned jednou zapíše zpět, takže se varování při dalších čteních neopakuje.
 * **Filtrování:** `GET /api/todos?userId=jan.novak` vrátí jen úkoly daného uživatele. Filtr jde kombinovat s `?isCompleted=false`. Bez `userId` (nebo s prázdným) se vrátí úkoly všech uživatelů.
 
 ### Termín splnění (`dueAtUtc`)
@@ -257,13 +281,16 @@ interaktivní rozhraní na `/swagger`; druhý generátor dokumentu se nepoužív
 * Popisy operací, parametrů a vlastností (včetně ukázkových hodnot) pocházejí z XML komentářů.
   Všechny tři projekty proto mají zapnuté `<GenerateDocumentationFile>`.
 * Výčty jsou ve specifikaci i v odpovědích řetězce (`"Low"`, `"Normal"`, `"High"`).
-* Chybové odpovědi jsou popsané jako `ProblemDetails` (`404`) a `ValidationProblemDetails` (`400`).
+* Chybové odpovědi jsou popsané jako `ProblemDetails` (`404`, `500`) a `ValidationProblemDetails` (`400`).
 * Ověřený snapshot specifikace je uložen v [`docs/openapi.json`](docs/openapi.json). Po změně API ho přegenerujte:
 
   ```bash
   dotnet run --project src/UAI.ZeroVP.API                                   # terminál 1
   curl -s http://localhost:5258/openapi/v1.json -o docs/openapi.json        # terminál 2, až API naběhne
   ```
+
+  Na Windows mají zdrojáky v pracovní kopii konce řádků CRLF, takže víceřádkové popisy z XML komentářů
+  obsahují `\r\n`. Ve snapshotu je nahraďte za `\n`, ať nezávisí na tom, kde se generoval.
 
 Swagger je zapnutý v prostředí Development a vypnutý v Production. Přepíná se nastavením nebo proměnnou prostředí:
 
@@ -363,8 +390,8 @@ Skill [`skills/issue-to-pr/`](skills/issue-to-pr/SKILL.md) z GitHub issue vytvo�
 Specializovaní subagenti po vrstvách naplánují, implementují a otestují změnu a pak otevřou PR.
 Navazující read-only skill [`skills/csharp-reviewer/`](skills/csharp-reviewer/SKILL.md) (`/csharp-reviewer`)
 automaticky kontroluje otevřené PR proti [`SOUL.md`](SOUL.md) a publikuje strukturovaný review komentář.
-Spouští se z Antigravity (registrace v `.agents/skills.json`) nebo z GitHub Copilota ve VS Code
-(`.github/prompts/`). Pravidla pro všechny agenty jsou v [`SOUL.md`](SOUL.md).
+Spouští se z Antigravity (registrace v `.agents/skills.json`), z GitHub Copilota ve VS Code
+(`.github/prompts/`) nebo z Claude Code (`.claude/commands/`). Pravidla pro všechny agenty jsou v [`SOUL.md`](SOUL.md).
 Výsledky měření a vyhodnocení jsou v [`docs/benchmark-report.md`](docs/benchmark-report.md)
 a [`docs/issue-to-pr.md`](docs/issue-to-pr.md).
 

@@ -41,7 +41,7 @@ A new field must flow through every layer. Missing one step compiles fine and si
 so check the whole list:
 
 1. `TodoItem` in `src/UAI.ZeroVP.Data/Entities/TodoItem.cs`: keep `TodoItem` as a non-sealed `public record TodoItem : ICloneable, IComparable<TodoItem>` (`CompareTo` orders by `Priority` descending, then `CreatedAtUtc` ascending); add any new property with an English XML doc comment.
-2. `TodoItem.Clone()` & `ICloneable`: keep typed `public TodoItem Clone() => this with { };` and explicit `object ICloneable.Clone() => Clone();` so `Id` and every property are preserved on every repository read and write.
+2. `TodoItem.Clone()` & `ICloneable`: a record cannot declare a member named `Clone` (CS8859), so keep the typed copy as the extension method `TodoItemExtensions.Clone(this TodoItem item) => item with { }` and the explicit `object ICloneable.Clone() => this.Clone();` in `TodoItem`, so `Id` and every property are preserved on every repository read and write.
 3. `TodoItemDto`: add it if clients should see it. Keep internal fields such as `UpdatedAtUtc` out of the DTO.
 4. Request DTOs (`Requests/CreateTodoItemRequest.cs`, `Requests/UpdateTodoItemRequest.cs`, `Requests/RepeatTodoItemRequest.cs`): add writable fields (including optional `DueAtUtc` on `CreateTodoItemRequest` and `UpdateTodoItemRequest`) with DataAnnotations validation. Every task has an owner: `TodoItem.UserId` is `required string` and `UserId` carries `[Required]` on all three request DTOs (missing `userId` → `400`); older `todos.json` items without `userId` are logged and assigned the seed owner `"team"` on load *(transitional optional `UserId` allowed until `0VP-T2-35` merges)*.
 5. `TodoMapper` in `src/UAI.ZeroVP.API/Mapping/TodoMapper.cs`:

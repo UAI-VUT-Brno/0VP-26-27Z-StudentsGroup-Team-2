@@ -320,8 +320,9 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
         return MutateAsync(items =>
         {
-            // TryUpdate compares the stored instance with the one just read. If another thread
-            // has replaced it in the meantime, the comparison fails and the item is read again.
+            // TryUpdate compares the stored value with the one just read (TodoItem is a record,
+            // so the comparison is by value). If another thread has changed it in the meantime,
+            // the comparison fails and the item is read again.
             // Without this loop a concurrent write would return false (404 "task not found")
             // although the task exists. The last writer wins.
             while (items.TryGetValue(replacement.Id, out var existing))
@@ -651,9 +652,9 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
     // --- Querying helpers -----------------------------------------------------------
 
+    // Order() uses TodoItem.CompareTo, so the sort order is defined in one place.
     private static IReadOnlyList<TodoItem> ToSortedList(IEnumerable<TodoItem> items) => items
-        .OrderByDescending(item => item.Priority)
-        .ThenBy(item => item.CreatedAtUtc)
+        .Order()
         .Select(item => item.Clone())
         .ToList();
 

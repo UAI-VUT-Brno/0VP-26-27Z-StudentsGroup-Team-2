@@ -50,7 +50,7 @@ public record TodoItem : ICloneable, IComparable<TodoItem>
     /// <summary>
     /// Returns a copy of the entity as <see cref="object"/>; same as <see cref="TodoItemExtensions.Clone(TodoItem)"/>.
     /// </summary>
-    object ICloneable.Clone() => this with { };
+    object ICloneable.Clone() => this.Clone();
 
     /// <summary>
     /// Compares by the domain sort order: <see cref="Priority"/> descending, then <see cref="CreatedAtUtc"/> ascending.

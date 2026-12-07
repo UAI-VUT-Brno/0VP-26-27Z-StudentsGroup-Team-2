@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
@@ -32,14 +33,36 @@ namespace UAI.ZeroVP.Data.InMemory;
 /// </summary>
 public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 {
+    private const string DefaultOwnerUserId = "team";
+
     // Same conventions as the API (camelCase, enums as strings), so the file is readable by hand.
     // Relaxed escaping keeps Czech diacritics as they are; the file is never embedded in HTML.
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        Converters = { new JsonStringEnumConverter() }
+        Converters = { new JsonStringEnumConverter() },
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver
+        {
+            Modifiers = { AllowMissingLegacyUserId }
+        }
     };
+
+    private static void AllowMissingLegacyUserId(JsonTypeInfo typeInfo)
+    {
+        if (typeInfo.Type != typeof(TodoItem))
+        {
+            return;
+        }
+
+        foreach (var property in typeInfo.Properties)
+        {
+            if (string.Equals(property.Name, "userId", StringComparison.OrdinalIgnoreCase))
+            {
+                property.IsRequired = false;
+            }
+        }
+    }
 
     // How long an operation waits for another instance holding the lock file before it gives up.
     private static readonly TimeSpan LockFileTimeout = TimeSpan.FromSeconds(10);
@@ -489,7 +512,21 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
             return null;
         }
 
-        return items.OfType<TodoItem>().ToList();
+        var loaded = items.OfType<TodoItem>().ToList();
+        foreach (var item in loaded)
+        {
+            if (string.IsNullOrWhiteSpace(item.UserId))
+            {
+                item.UserId = DefaultOwnerUserId;
+                _logger.LogWarning(
+                    "Task {TodoId} in {StorageFilePath} has no userId; assigning default owner '{DefaultOwner}'.",
+                    item.Id,
+                    path,
+                    DefaultOwnerUserId);
+            }
+        }
+
+        return loaded;
     }
 
     /// <summary>
@@ -662,10 +699,10 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         }
 
         // team (shared tasks)
-        Add("Připravit ukázkové API", "Tři projekty: DTO, Data, API.", TodoPriority.High, isCompleted: true, now.AddDays(-2), "team");
-        Add("Napsat Dockerfile", "Vícefázový build nad SDK a runtime image.", TodoPriority.High, isCompleted: false, now.AddDays(-1), "team");
-        Add("Vyzkoušet docker compose", "Spustit API ve dvou replikách.", TodoPriority.Normal, isCompleted: false, now.AddHours(-3), "team", dueAtUtc: now.AddDays(2));
-        Add("Uklidit nepoužité image", "docker image prune", TodoPriority.Low, isCompleted: false, now.AddMinutes(-30), "team");
+        Add("Připravit ukázkové API", "Tři projekty: DTO, Data, API.", TodoPriority.High, isCompleted: true, now.AddDays(-2), DefaultOwnerUserId);
+        Add("Napsat Dockerfile", "Vícefázový build nad SDK a runtime image.", TodoPriority.High, isCompleted: false, now.AddDays(-1), DefaultOwnerUserId);
+        Add("Vyzkoušet docker compose", "Spustit API ve dvou replikách.", TodoPriority.Normal, isCompleted: false, now.AddHours(-3), DefaultOwnerUserId, dueAtUtc: now.AddDays(2));
+        Add("Uklidit nepoužité image", "docker image prune", TodoPriority.Low, isCompleted: false, now.AddMinutes(-30), DefaultOwnerUserId);
 
         // alice
         Add("Navrhnout MCP nástroje", "list_todos a get_todo, pouze pro čtení.", TodoPriority.High, isCompleted: true, now.AddDays(-5), "alice", dueAtUtc: now.AddDays(-3));

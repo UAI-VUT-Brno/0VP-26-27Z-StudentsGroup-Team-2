@@ -42,8 +42,9 @@ public sealed record UpdateTodoItemRequest
     /// <example>2026-12-20T09:00:00Z</example>
     public DateTimeOffset? DueAtUtc { get; init; }
 
-    /// <summary>Volitelný identifikátor uživatele, kterému úkol patří, maximálně 200 znaků.</summary>
+    /// <summary>Identifikátor uživatele, kterému úkol patří. Povinný, 1–200 znaků.</summary>
     /// <example>jan.novak</example>
-    [StringLength(200, ErrorMessage = "Identifikátor uživatele smí mít nejvýše 200 znaků.")]
-    public string? UserId { get; init; }
+    [Required(AllowEmptyStrings = false, ErrorMessage = "Identifikátor uživatele je povinný.")]
+    [StringLength(200, MinimumLength = 1, ErrorMessage = "Identifikátor uživatele musí mít 1 až 200 znaků.")]
+    public string UserId { get; init; } = string.Empty;
 }

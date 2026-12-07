@@ -337,7 +337,7 @@ a `fix/**` a u každého pull requestu do `main`. Na `ubuntu-latest` s .NET `10.
 1. `dotnet restore` s cachováním NuGet balíčků,
 2. **bezpečnostní kontrolu** zranitelných balíčků (`dotnet list ... package --vulnerable --include-transitive`); nalezená zranitelnost shodí běh,
 3. `dotnet build` v Release,
-4. `dotnet test` v Release – všech 174 testů.
+4. `dotnet test` v Release – všech 245 testů.
 
 Novější push do stejné větve zruší starší, ještě běžící běh.
 

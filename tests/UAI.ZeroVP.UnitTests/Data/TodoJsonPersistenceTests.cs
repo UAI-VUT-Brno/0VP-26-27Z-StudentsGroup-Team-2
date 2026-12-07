@@ -2,6 +2,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.DependencyInjection;
@@ -12,8 +13,9 @@ using UAI.ZeroVP.DTO.Enums;
 namespace UAI.ZeroVP.UnitTests.Data;
 
 /// <summary>
-/// Tests for the JSON file persistence of <see cref="InMemoryTodoRepository"/>
-/// (<see cref="InMemoryTodoOptions.StorageFilePath"/>) and for saving on shutdown
+/// Tests for the write-through JSON file persistence of <see cref="InMemoryTodoRepository"/>
+/// (<see cref="InMemoryTodoOptions.StorageFilePath"/>): startup in <see cref="InMemoryTodoRepository.InitializeAsync"/>,
+/// writing every change immediately, several instances sharing one file, and the application lifetime
 /// through <see cref="TodoStorageHostedService"/>.
 /// Every test works in its own temporary directory, which is deleted afterwards.
 /// </summary>
@@ -26,26 +28,54 @@ public sealed class TodoJsonPersistenceTests : IDisposable
 
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "UAI.ZeroVP.Tests", Guid.NewGuid().ToString("N"));
     private readonly Mock<ILogger<InMemoryTodoRepository>> _loggerMock = new();
+    private readonly List<InMemoryTodoRepository> _repositories = [];
 
     private string StorageFilePath => Path.Combine(_directory, "data", "todos.json");
 
     public void Dispose()
     {
+        foreach (var repository in _repositories)
+        {
+            repository.Dispose();
+        }
+
         if (Directory.Exists(_directory))
         {
             Directory.Delete(_directory, recursive: true);
         }
     }
 
-    private InMemoryTodoRepository CreateRepository(bool seedSampleData = false) => new(
-        new InMemoryTodoOptions { SeedSampleData = seedSampleData, StorageFilePath = StorageFilePath },
-        logger: _loggerMock.Object);
+    private InMemoryTodoRepository CreateRepository(bool seedSampleData = false, string? storageFilePath = null)
+    {
+        var repository = new InMemoryTodoRepository(
+            new InMemoryTodoOptions { SeedSampleData = seedSampleData, StorageFilePath = storageFilePath ?? StorageFilePath },
+            TimeProvider.System,
+            _loggerMock.Object);
+        _repositories.Add(repository);
+        return repository;
+    }
+
+    private async Task<InMemoryTodoRepository> CreateInitializedRepositoryAsync(bool seedSampleData = false)
+    {
+        var repository = CreateRepository(seedSampleData);
+        await repository.InitializeAsync();
+        return repository;
+    }
 
     private void WriteStorageFile(string content)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(StorageFilePath)!);
         File.WriteAllText(StorageFilePath, content);
     }
+
+    /// <summary>Number of tasks in the storage file, read directly from the disk.</summary>
+    private int CountTasksInFile()
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(StorageFilePath));
+        return document.RootElement.GetArrayLength();
+    }
+
+    private string[] TemporaryFiles() => Directory.GetFiles(Path.GetDirectoryName(StorageFilePath)!, "*.tmp");
 
     private static TodoItem CreateItem(string title, bool isCompleted = false, DateTimeOffset? dueAtUtc = null) => new()
     {
@@ -57,6 +87,7 @@ public sealed class TodoJsonPersistenceTests : IDisposable
         CreatedAtUtc = Now,
         CompletedAtUtc = isCompleted ? Now.AddHours(1) : null,
         DueAtUtc = dueAtUtc,
+        UserId = "alice",
         UpdatedAtUtc = Now.AddHours(2)
     };
 
@@ -79,30 +110,151 @@ public sealed class TodoJsonPersistenceTests : IDisposable
     }
 
     [Fact]
-    public async Task SaveToFileAsync_WithoutStorageFilePath_DoesNothing()
+    public async Task WithoutStorageFilePath_NoFileIsWritten()
     {
-        var repository = new InMemoryTodoRepository(new InMemoryTodoOptions { SeedSampleData = true });
+        var repository = new InMemoryTodoRepository(
+            new InMemoryTodoOptions { SeedSampleData = true },
+            TimeProvider.System,
+            NullLogger<InMemoryTodoRepository>.Instance);
+        _repositories.Add(repository);
 
+        await repository.InitializeAsync();
+        await repository.AddAsync(CreateItem("Only in memory"));
         await repository.SaveToFileAsync();
 
+        Assert.Equal(SeededItemCount + 1, await repository.CountAsync());
         Assert.False(Directory.Exists(_directory));
     }
 
-    // --- Save and load --------------------------------------------------------
+    // --- Startup (InitializeAsync) --------------------------------------------
 
     [Fact]
-    public async Task SaveToFileAsync_ThenNewInstance_LoadsAllTasksWithAllFields()
+    public void Constructor_DoesNotTouchTheDisk()
     {
-        var first = CreateRepository();
+        WriteStorageFile("{ this is not json");
+
+        CreateRepository(seedSampleData: true);
+
+        Assert.Equal("{ this is not json", File.ReadAllText(StorageFilePath));
+        VerifyLogged(LogLevel.Error, Times.Never());
+    }
+
+    [Theory]
+    [InlineData(true, SeededItemCount)]
+    [InlineData(false, 0)]
+    public async Task InitializeAsync_MissingFile_StartsFromScratch_AndWritesInitialFile(bool seedSampleData, int expectedCount)
+    {
+        var repository = await CreateInitializedRepositoryAsync(seedSampleData);
+
+        Assert.Equal(expectedCount, await repository.CountAsync());
+        Assert.Equal(expectedCount, CountTasksInFile());
+        VerifyLogged(LogLevel.Error, Times.Never());
+    }
+
+    [Fact]
+    public async Task InitializeAsync_ValidFile_LoadsOnlyTasksFromFile_WithoutSeeding()
+    {
+        var first = await CreateInitializedRepositoryAsync();
+        await first.AddAsync(CreateItem("Only task"));
+
+        var second = await CreateInitializedRepositoryAsync(seedSampleData: true);
+
+        var loaded = Assert.Single(await second.GetAllAsync());
+        Assert.Equal("Only task", loaded.Title);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_FileWithEmptyList_StartsEmpty_WithoutSeeding()
+    {
+        WriteStorageFile("[]");
+
+        var repository = await CreateInitializedRepositoryAsync(seedSampleData: true);
+
+        Assert.Equal(0, await repository.CountAsync());
+    }
+
+    [Theory]
+    [InlineData("{ this is not json")]
+    [InlineData("")]
+    [InlineData("{\"title\": \"an object instead of a list\"}")]
+    [InlineData("[{\"title\": \"missing required id and createdAtUtc\"}]")]
+    [InlineData("null")]
+    [InlineData("[null]")]
+    public async Task InitializeAsync_CorruptedFile_LogsError_AndReplacesItWithValidFile(string content)
+    {
+        WriteStorageFile(content);
+
+        var repository = await CreateInitializedRepositoryAsync();
+
+        Assert.Equal(0, await repository.CountAsync());
+        Assert.Equal(0, CountTasksInFile());
+        VerifyLogged(LogLevel.Error, Times.Once());
+    }
+
+    [Fact]
+    public async Task InitializeAsync_CorruptedFile_SeedsSampleDataWhenEnabled()
+    {
+        WriteStorageFile("{ this is not json");
+
+        var repository = await CreateInitializedRepositoryAsync(seedSampleData: true);
+
+        Assert.Equal(SeededItemCount, await repository.CountAsync());
+        Assert.Equal(SeededItemCount, CountTasksInFile());
+    }
+
+    [Fact]
+    public async Task InitializeAsync_DirectoryCannotBeCreated_ThrowsInvalidOperationException()
+    {
+        // A file stands where the storage directory should be, so the directory cannot be created.
+        Directory.CreateDirectory(_directory);
+        var blocker = Path.Combine(_directory, "blocker");
+        File.WriteAllText(blocker, "not a directory");
+        var repository = CreateRepository(storageFilePath: Path.Combine(blocker, "todos.json"));
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => repository.InitializeAsync());
+
+        Assert.Contains("not writable", exception.Message);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_ReadOnlyDirectory_ThrowsInvalidOperationException()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            // Unix file permissions are not available on Windows; the test above covers the same path there.
+            return;
+        }
+
+        var directory = Path.GetDirectoryName(StorageFilePath)!;
+        Directory.CreateDirectory(directory);
+        File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            var repository = CreateRepository();
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => repository.InitializeAsync());
+            Assert.False(File.Exists(StorageFilePath));
+        }
+        finally
+        {
+            File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    // --- Write-through ----------------------------------------------------------
+
+    [Fact]
+    public async Task AddAsync_WritesFileImmediately_AndNewInstanceLoadsAllFields()
+    {
+        var first = await CreateInitializedRepositoryAsync();
         var open = CreateItem("Open task", dueAtUtc: Now.AddDays(7));
         var done = CreateItem("Done task", isCompleted: true);
+
         await first.AddAsync(open);
         await first.AddAsync(done);
 
-        await first.SaveToFileAsync();
-        var second = CreateRepository();
-
-        Assert.Equal(2, await second.CountAsync());
+        Assert.Equal(2, CountTasksInFile());
+        var second = await CreateInitializedRepositoryAsync();
         foreach (var expected in new[] { open, done })
         {
             var loaded = await second.GetByIdAsync(expected.Id);
@@ -114,83 +266,52 @@ public sealed class TodoJsonPersistenceTests : IDisposable
             Assert.Equal(expected.CreatedAtUtc, loaded.CreatedAtUtc);
             Assert.Equal(expected.CompletedAtUtc, loaded.CompletedAtUtc);
             Assert.Equal(expected.DueAtUtc, loaded.DueAtUtc);
+            Assert.Equal(expected.UserId, loaded.UserId);
             Assert.Equal(expected.UpdatedAtUtc, loaded.UpdatedAtUtc);
         }
     }
 
     [Fact]
-    public async Task SaveToFileAsync_KeepsChangesAndDeletions()
+    public async Task UpdateDeleteAndAddRange_AreWrittenImmediately()
     {
-        var first = CreateRepository(seedSampleData: true);
+        var first = await CreateInitializedRepositoryAsync(seedSampleData: true);
         var all = await first.GetAllAsync();
         var changed = all[0];
         changed.Title = "Changed title";
+
         await first.UpdateAsync(changed);
         await first.DeleteAsync(all[1].Id);
+        await first.AddRangeAsync([CreateItem("Week 1"), CreateItem("Week 2")]);
 
-        await first.SaveToFileAsync();
-        var second = CreateRepository(seedSampleData: true);
-
-        Assert.Equal(all.Count - 1, await second.CountAsync());
+        var second = await CreateInitializedRepositoryAsync();
+        Assert.Equal(all.Count + 1, await second.CountAsync());
         Assert.Equal("Changed title", (await second.GetByIdAsync(changed.Id))!.Title);
         Assert.Null(await second.GetByIdAsync(all[1].Id));
+        Assert.Empty(TemporaryFiles());
     }
 
     [Fact]
-    public async Task Constructor_ValidFile_LoadsOnlyTasksFromFile_WithoutSeeding()
+    public async Task FailedMutation_DoesNotChangeTheFile()
     {
-        var first = CreateRepository();
-        await first.AddAsync(CreateItem("Only task"));
-        await first.SaveToFileAsync();
+        var repository = await CreateInitializedRepositoryAsync();
+        var item = CreateItem("Original");
+        await repository.AddAsync(item);
+        var before = File.ReadAllText(StorageFilePath);
 
-        var second = CreateRepository(seedSampleData: true);
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await repository.AddAsync(item));
+        Assert.False(await repository.DeleteAsync(Guid.NewGuid()));
+        Assert.False(await repository.UpdateAsync(CreateItem("Unknown")));
 
-        var loaded = Assert.Single(await second.GetAllAsync());
-        Assert.Equal("Only task", loaded.Title);
+        Assert.Equal(before, File.ReadAllText(StorageFilePath));
+        Assert.Equal(1, await repository.CountAsync());
     }
 
     [Fact]
-    public async Task Constructor_FileWithEmptyList_StartsEmpty_WithoutSeeding()
+    public async Task WrittenFile_IsReadableJson_WithEnumsAsStrings()
     {
-        await CreateRepository().SaveToFileAsync();
+        var repository = await CreateInitializedRepositoryAsync();
 
-        var repository = CreateRepository(seedSampleData: true);
-
-        Assert.Equal(0, await repository.CountAsync());
-    }
-
-    [Fact]
-    public async Task SaveToFileAsync_CreatesMissingDirectory_AndLeavesNoTemporaryFile()
-    {
-        var repository = CreateRepository(seedSampleData: true);
-
-        await repository.SaveToFileAsync();
-
-        Assert.True(File.Exists(StorageFilePath));
-        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(StorageFilePath)!, "*.tmp"));
-    }
-
-    [Fact]
-    public async Task SaveToFileAsync_TwoInstancesSavingAtOnce_LeaveValidFile()
-    {
-        var first = CreateRepository(seedSampleData: true);
-        var second = CreateRepository(seedSampleData: true);
-
-        await Task.WhenAll(
-            Task.Run(() => first.SaveToFileAsync()),
-            Task.Run(() => second.SaveToFileAsync()));
-
-        Assert.Equal(SeededItemCount, await CreateRepository().CountAsync());
-        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(StorageFilePath)!, "*.tmp"));
-    }
-
-    [Fact]
-    public async Task SaveToFileAsync_WritesReadableJson_WithEnumsAsStrings()
-    {
-        var repository = CreateRepository();
         await repository.AddAsync(CreateItem("Readable"));
-
-        await repository.SaveToFileAsync();
 
         using var document = JsonDocument.Parse(File.ReadAllText(StorageFilePath));
         var item = Assert.Single(document.RootElement.EnumerateArray());
@@ -198,99 +319,165 @@ public sealed class TodoJsonPersistenceTests : IDisposable
         Assert.Equal("High", item.GetProperty("priority").GetString());
     }
 
+    // --- Several instances sharing one file -------------------------------------
+
     [Fact]
-    public async Task SaveToFileAsync_OverwritesPreviousFile()
+    public async Task TwoInstances_SeeEachOthersChanges()
     {
-        var repository = CreateRepository();
-        await repository.AddAsync(CreateItem("First"));
-        await repository.SaveToFileAsync();
-        await repository.AddAsync(CreateItem("Second"));
+        var first = await CreateInitializedRepositoryAsync(seedSampleData: true);
+        var second = await CreateInitializedRepositoryAsync(seedSampleData: true);
+        var added = CreateItem("Added by the first instance");
 
-        await repository.SaveToFileAsync();
+        await first.AddAsync(added);
+        Assert.Equal(added.Title, (await second.GetByIdAsync(added.Id))!.Title);
 
-        Assert.Equal(2, await CreateRepository().CountAsync());
-    }
+        var changed = (await second.GetByIdAsync(added.Id))!;
+        changed.Title = "Changed by the second instance";
+        await second.UpdateAsync(changed);
+        Assert.Equal(changed.Title, (await first.GetByIdAsync(added.Id))!.Title);
 
-    // --- Missing file ---------------------------------------------------------
-
-    [Theory]
-    [InlineData(true, SeededItemCount)]
-    [InlineData(false, 0)]
-    public async Task Constructor_MissingFile_StartsFromScratch(bool seedSampleData, int expectedCount)
-    {
-        var repository = CreateRepository(seedSampleData);
-
-        Assert.Equal(expectedCount, await repository.CountAsync());
-        Assert.False(File.Exists(StorageFilePath));
-        VerifyLogged(LogLevel.Error, Times.Never());
-    }
-
-    // --- Corrupted file -------------------------------------------------------
-
-    [Theory]
-    [InlineData("{ this is not json")]
-    [InlineData("")]
-    [InlineData("{\"title\": \"an object instead of a list\"}")]
-    [InlineData("[{\"title\": \"missing required id and createdAtUtc\"}]")]
-    [InlineData("null")]
-    [InlineData("[null]")]
-    public async Task Constructor_CorruptedFile_LogsError_AndStartsFromScratch(string content)
-    {
-        WriteStorageFile(content);
-
-        var repository = CreateRepository();
-
-        Assert.Equal(0, await repository.CountAsync());
-        VerifyLogged(LogLevel.Error, Times.Once());
+        Assert.True(await second.DeleteAsync(added.Id));
+        Assert.Null(await first.GetByIdAsync(added.Id));
+        Assert.Equal(SeededItemCount, await first.CountAsync());
+        Assert.Equal(SeededItemCount, CountTasksInFile());
     }
 
     [Fact]
-    public async Task Constructor_CorruptedFile_SeedsSampleDataWhenEnabled()
+    public async Task TwoInstances_WritingInParallel_LoseNoTask()
     {
-        WriteStorageFile("{ this is not json");
+        const int tasksPerInstance = 20;
+        var first = await CreateInitializedRepositoryAsync();
+        var second = await CreateInitializedRepositoryAsync();
 
-        var repository = CreateRepository(seedSampleData: true);
+        await Task.WhenAll(
+            Task.Run(async () =>
+            {
+                for (var i = 0; i < tasksPerInstance; i++)
+                {
+                    await first.AddAsync(CreateItem($"First {i}"));
+                }
+            }),
+            Task.Run(async () =>
+            {
+                for (var i = 0; i < tasksPerInstance; i++)
+                {
+                    await second.AddAsync(CreateItem($"Second {i}"));
+                }
+            }));
+
+        Assert.Equal(2 * tasksPerInstance, CountTasksInFile());
+        Assert.Equal(2 * tasksPerInstance, await first.CountAsync());
+        Assert.Equal(2 * tasksPerInstance, await second.CountAsync());
+        Assert.Empty(TemporaryFiles());
+    }
+
+    [Fact]
+    public async Task SaveToFileAsync_DoesNotOverwriteNewerChangesOfAnotherInstance()
+    {
+        var first = await CreateInitializedRepositoryAsync(seedSampleData: true);
+        var second = await CreateInitializedRepositoryAsync();
+        var added = CreateItem("Added after the first instance last read the file");
+        await second.AddAsync(added);
+
+        await first.SaveToFileAsync();
+
+        var third = await CreateInitializedRepositoryAsync();
+        Assert.NotNull(await third.GetByIdAsync(added.Id));
+        Assert.Equal(SeededItemCount + 1, await third.CountAsync());
+    }
+
+    [Fact]
+    public async Task FileDeletedWhileRunning_KeepsTasks_AndSaveToFileAsyncWritesThemBack()
+    {
+        var repository = await CreateInitializedRepositoryAsync(seedSampleData: true);
+        File.Delete(StorageFilePath);
 
         Assert.Equal(SeededItemCount, await repository.CountAsync());
+        await repository.SaveToFileAsync();
+
+        Assert.Equal(SeededItemCount, CountTasksInFile());
+        // Logged by the read and again by SaveToFileAsync, which reads the file before deciding to write.
+        VerifyLogged(LogLevel.Warning, Times.Exactly(2));
     }
 
     [Fact]
-    public async Task SaveToFileAsync_AfterCorruptedFile_ReplacesItWithValidJson()
+    public async Task SaveToFileAsync_AfterFileWasDeletedAndRecreatedByAnotherInstance_KeepsItsChanges()
     {
-        WriteStorageFile("{ this is not json");
-        var repository = CreateRepository(seedSampleData: true);
+        var first = await CreateInitializedRepositoryAsync(seedSampleData: true);
+        var second = await CreateInitializedRepositoryAsync();
+        File.Delete(StorageFilePath);
 
-        await repository.SaveToFileAsync();
+        // The first instance notices the missing file and marks its tasks as unsaved.
+        Assert.Equal(SeededItemCount, await first.CountAsync());
 
-        Assert.Equal(SeededItemCount, await CreateRepository().CountAsync());
+        // The second instance recreates the file and writes twice.
+        var addedFirst = CreateItem("Added after the file was deleted");
+        var addedSecond = CreateItem("Added after the file was recreated");
+        await second.AddAsync(addedFirst);
+        await second.AddAsync(addedSecond);
+
+        await first.SaveToFileAsync();
+
+        var third = await CreateInitializedRepositoryAsync();
+        Assert.NotNull(await third.GetByIdAsync(addedFirst.Id));
+        Assert.NotNull(await third.GetByIdAsync(addedSecond.Id));
+        Assert.Equal(SeededItemCount + 2, await third.CountAsync());
+    }
+
+    [Fact]
+    public async Task Operation_WaitsWhileAnotherProcessHoldsTheLockFile()
+    {
+        var repository = await CreateInitializedRepositoryAsync(seedSampleData: true);
+
+        Task<int> count;
+        using (new FileStream($"{StorageFilePath}.lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            count = repository.CountAsync().AsTask();
+            await Task.Delay(TimeSpan.FromMilliseconds(200));
+            Assert.False(count.IsCompleted);
+        }
+
+        Assert.Equal(SeededItemCount, await count);
+    }
+
+    [Fact]
+    public async Task Operation_WaitingForTheLockFile_CanBeCancelled()
+    {
+        var repository = await CreateInitializedRepositoryAsync();
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        using (new FileStream($"{StorageFilePath}.lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await repository.AddAsync(CreateItem("Cancelled"), cts.Token));
+        }
+
+        Assert.Equal(0, await repository.CountAsync());
     }
 
     // --- Application lifetime (integration) -----------------------------------
 
-    private IHost BuildHost(bool seedSampleData = false)
+    private IHost BuildHost(bool seedSampleData = false, string? storageFilePath = null)
     {
         var builder = Host.CreateApplicationBuilder();
         builder.Services.AddInMemoryTodoData(options =>
         {
             options.SeedSampleData = seedSampleData;
-            options.StorageFilePath = StorageFilePath;
+            options.StorageFilePath = storageFilePath ?? StorageFilePath;
         });
         return builder.Build();
     }
 
     [Fact]
-    public async Task Host_SavesTasksOnStop_AndNextHostLoadsThem()
+    public async Task Host_ChangesSurviveRestart_EvenWithoutGracefulStop()
     {
-        var task = CreateItem("Survives restart", dueAtUtc: Now.AddDays(7));
+        var task = CreateItem("Survives a killed process", dueAtUtc: Now.AddDays(7));
 
         using (var host = BuildHost(seedSampleData: true))
         {
             await host.StartAsync();
             await host.Services.GetRequiredService<ITodoRepository>().AddAsync(task);
-            await host.StopAsync();
+            // No StopAsync: the process is "killed", nothing is saved on shutdown.
         }
-
-        Assert.True(File.Exists(StorageFilePath));
 
         using (var host = BuildHost(seedSampleData: true))
         {
@@ -302,6 +489,18 @@ public sealed class TodoJsonPersistenceTests : IDisposable
 
             await host.StopAsync();
         }
+    }
+
+    [Fact]
+    public async Task Host_UnwritableStorageDirectory_FailsToStart()
+    {
+        Directory.CreateDirectory(_directory);
+        var blocker = Path.Combine(_directory, "blocker");
+        File.WriteAllText(blocker, "not a directory");
+
+        using var host = BuildHost(storageFilePath: Path.Combine(blocker, "todos.json"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartAsync());
     }
 
     [Fact]

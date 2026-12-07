@@ -17,7 +17,7 @@ appsettings.*.local.json
 
 ## Local JSON task storage (Todo:StorageFilePath)
 **/data/todos.json
-**/data/todos.json.*.tmp
+**/data/todos.json.*
 
 ## Ostatní
 *.log

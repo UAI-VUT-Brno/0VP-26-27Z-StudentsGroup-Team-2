@@ -1,4 +1,6 @@
-﻿using UAI.ZeroVP.Data.Entities;
+﻿using Microsoft.Extensions.Logging.Abstractions;
+using UAI.ZeroVP.Data.Abstractions;
+using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.DTO.Enums;
 
@@ -14,7 +16,17 @@ public sealed class InMemoryTodoRepositoryRepeatTests
     private static readonly DateTimeOffset FirstDue = new(2026, 10, 26, 9, 0, 0, TimeSpan.Zero);
 
     private static InMemoryTodoRepository CreateEmptyRepository() =>
-        new(new InMemoryTodoOptions { SeedSampleData = false });
+        new(new InMemoryTodoOptions { SeedSampleData = false }, TimeProvider.System, NullLogger<InMemoryTodoRepository>.Instance);
+
+    private static async Task<InMemoryTodoRepository> CreateSeededRepositoryAsync()
+    {
+        var repository = new InMemoryTodoRepository(
+            new InMemoryTodoOptions { SeedSampleData = true },
+            TimeProvider.System,
+            NullLogger<InMemoryTodoRepository>.Instance);
+        await repository.InitializeAsync();
+        return repository;
+    }
 
     private static TodoItem CreateItem(DateTimeOffset? dueAtUtc, Guid? id = null) => new()
     {
@@ -56,7 +68,7 @@ public sealed class InMemoryTodoRepositoryRepeatTests
     [Fact]
     public async Task Seed_SampleItemsHaveDueDatesOnlyAfterCreation()
     {
-        var repository = new InMemoryTodoRepository(new InMemoryTodoOptions { SeedSampleData = true });
+        var repository = await CreateSeededRepositoryAsync();
 
         Assert.All(
             await repository.GetAllAsync(),
@@ -99,7 +111,7 @@ public sealed class InMemoryTodoRepositoryRepeatTests
     [Fact]
     public async Task AddRangeAsync_IncreasesCountByItemCount()
     {
-        var repository = new InMemoryTodoRepository(new InMemoryTodoOptions { SeedSampleData = true });
+        var repository = await CreateSeededRepositoryAsync();
         var before = await repository.CountAsync();
 
         await repository.AddRangeAsync(CreateWeeklyItems(5));
@@ -145,7 +157,7 @@ public sealed class InMemoryTodoRepositoryRepeatTests
         var id = Guid.NewGuid();
         var items = new List<TodoItem> { CreateItem(FirstDue), CreateItem(FirstDue.AddDays(7), id), CreateItem(FirstDue.AddDays(14), id) };
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => repository.AddRangeAsync(items));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await repository.AddRangeAsync(items));
 
         Assert.Equal(0, await repository.CountAsync());
     }
@@ -158,7 +170,7 @@ public sealed class InMemoryTodoRepositoryRepeatTests
         await repository.AddAsync(existing);
         var items = new List<TodoItem> { CreateItem(FirstDue), CreateItem(FirstDue.AddDays(7)), CreateItem(FirstDue.AddDays(14), existing.Id) };
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => repository.AddRangeAsync(items));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await repository.AddRangeAsync(items));
 
         Assert.Equal(1, await repository.CountAsync());
         Assert.Null(await repository.GetByIdAsync(items[0].Id));
@@ -172,7 +184,7 @@ public sealed class InMemoryTodoRepositoryRepeatTests
         var repository = CreateEmptyRepository();
         var items = new List<TodoItem> { CreateItem(FirstDue), null! };
 
-        await Assert.ThrowsAsync<ArgumentNullException>(() => repository.AddRangeAsync(items));
+        await Assert.ThrowsAsync<ArgumentNullException>(async () => await repository.AddRangeAsync(items));
 
         Assert.Equal(0, await repository.CountAsync());
     }
@@ -182,7 +194,7 @@ public sealed class InMemoryTodoRepositoryRepeatTests
     {
         var repository = CreateEmptyRepository();
 
-        await Assert.ThrowsAsync<ArgumentNullException>(() => repository.AddRangeAsync(null!));
+        await Assert.ThrowsAsync<ArgumentNullException>(async () => await repository.AddRangeAsync(null!));
     }
 
     [Fact]
@@ -192,7 +204,7 @@ public sealed class InMemoryTodoRepositoryRepeatTests
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repository.AddRangeAsync(CreateWeeklyItems(3), cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await repository.AddRangeAsync(CreateWeeklyItems(3), cts.Token));
 
         Assert.Equal(0, await repository.CountAsync());
     }
@@ -231,6 +243,6 @@ public sealed class InMemoryTodoRepositoryRepeatTests
         Assert.Equal(FirstDue, (await repository.GetByIdAsync(items[0].Id))!.DueAtUtc);
         Assert.False((await repository.GetByIdAsync(items[1].Id))!.IsCompleted);
         Assert.False((await repository.GetByIdAsync(items[2].Id))!.IsCompleted);
-        Assert.Single(await repository.GetAllAsync(isCompleted: true));
+        Assert.Single(await repository.GetByStatusAsync(TodoStatusFilter.Completed));
     }
 }

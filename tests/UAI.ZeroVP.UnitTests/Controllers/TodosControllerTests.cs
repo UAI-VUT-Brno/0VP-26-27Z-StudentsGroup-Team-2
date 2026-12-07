@@ -60,15 +60,32 @@ public sealed class TodosControllerTests
 
     // --- GetAll -----------------------------------------------------------------
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task GetAll_ReturnsOkWithMappedItems_AndPassesFilter(bool? isCompleted)
+    [Fact]
+    public async Task GetAll_WithoutFilters_ReturnsOkWithMappedItemsFromGetAllAsync()
     {
         var items = new[] { CreateEntity("První"), CreateEntity("Druhý") };
         _repository
-            .Setup(r => r.GetAllAsync(isCompleted, null, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(items);
+
+        var result = await _controller.GetAll(null, null, CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        Assert.Equal(StatusCodes.Status200OK, ok.StatusCode);
+        var dtos = Assert.IsAssignableFrom<IReadOnlyList<TodoItemDto>>(ok.Value);
+        Assert.Equal(items.Select(i => i.Id), dtos.Select(d => d.Id));
+        Assert.Equal(["První", "Druhý"], dtos.Select(d => d.Title));
+        _repository.VerifyAll();
+    }
+
+    [Theory]
+    [InlineData(true, TodoStatusFilter.Completed)]
+    [InlineData(false, TodoStatusFilter.Open)]
+    public async Task GetAll_WithIsCompleted_ReturnsOkWithMappedItems_AndPassesStatusFilter(bool isCompleted, TodoStatusFilter expectedStatus)
+    {
+        var items = new[] { CreateEntity("První"), CreateEntity("Druhý") };
+        _repository
+            .Setup(r => r.GetByStatusAsync(expectedStatus, It.IsAny<CancellationToken>()))
             .ReturnsAsync(items);
 
         var result = await _controller.GetAll(isCompleted, null, CancellationToken.None);
@@ -85,7 +102,7 @@ public sealed class TodosControllerTests
     public async Task GetAll_EmptyRepository_ReturnsOkWithEmptyList()
     {
         _repository
-            .Setup(r => r.GetAllAsync(null, null, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         var result = await _controller.GetAll(null, null, CancellationToken.None);

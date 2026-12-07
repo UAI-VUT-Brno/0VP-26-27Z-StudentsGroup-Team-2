@@ -12,7 +12,7 @@ The `UAI.ZeroVP.API` application exposes a **read-only** [Model Context Protocol
 | **Source** | [`src/UAI.ZeroVP.API/Mcp/TodoMcpTools.cs`](../src/UAI.ZeroVP.API/Mcp/TodoMcpTools.cs), wiring in [`Program.cs`](../src/UAI.ZeroVP.API/Program.cs) |
 
 > [!WARNING]
-> **Security notice:** `/mcp` is meant **only for local development and teaching**. It has **no authentication or authorization** and reads the local task store. Do not expose it on a public network or the internet.
+> **Security notice:** `/mcp` is meant **only for local development and teaching**. It has **no authentication or authorization** and reads the local task store. By default it is **enabled in `Development`** and **disabled (`404 Not Found`) in `Production`** via `Mcp:Enabled` (`appsettings.json` / `appsettings.Development.json`). Do not expose it on a public network or the internet.
 
 ---
 
@@ -38,7 +38,11 @@ The server lives in the API layer and follows the same rules as the REST control
       .WithHttpTransport()
       .WithTools<TodoMcpTools>();
   // ...
-  app.MapMcp("/mcp");
+  var mcpEnabled = app.Configuration.GetValue("Mcp:Enabled", app.Environment.IsDevelopment());
+  if (mcpEnabled)
+  {
+      app.MapMcp("/mcp");
+  }
   ```
 
 ---
@@ -70,7 +74,7 @@ The tool list below matches a live `tools/list` response from the running server
 }
 ```
 
-**Result:** a JSON array of `TodoItemDto` objects (`id`, `title`, `description`, `priority` as `"Low" | "Normal" | "High"`, `isCompleted`, `createdAtUtc`, `completedAtUtc`, `dueAtUtc`, `userId`), returned as text content. An empty filter result is an empty array, not an error.
+**Result:** a JSON array of `TodoItemDto` objects (`id`, `title`, `description`, `priority` as `"Low" | "Normal" | "High"`, `isCompleted`, `createdAtUtc`, `completedAtUtc`, `dueAtUtc`, and required non-empty `userId`), returned as text content. An empty filter result is an empty array, not an error.
 
 ### 2.2 `get_todo`
 
@@ -151,7 +155,7 @@ The same note is in the XML `<remarks>` of `TodoMcpTools.ListTodos`.
 dotnet run --project src/UAI.ZeroVP.API            # http://localhost:5258/mcp
 ```
 
-With Docker Compose (`docker compose up --build`), both containers expose `/mcp` as well: `http://localhost:5258/mcp` (`api-1`) and `http://localhost:5259/mcp` (`api-2`).
+With Docker Compose (`docker compose up --build`), both containers run in `Production` with `Mcp__Enabled: "false"` by default (`404 Not Found` on `/mcp`). Set `Mcp__Enabled: "true"` in `compose.yaml` (or via environment override) to expose `http://localhost:5258/mcp` (`api-1`) and `http://localhost:5259/mcp` (`api-2`).
 
 ### 5.2 MCP Inspector
 

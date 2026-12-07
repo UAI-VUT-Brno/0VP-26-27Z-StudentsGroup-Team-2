@@ -42,7 +42,7 @@ src/
 ├─ UAI.ZeroVP.Data/                 entita, ITodoRepository, paměťové úložiště + JSON perzistence
 └─ UAI.ZeroVP.API/                  kontrolery, mapování, middleware, MCP nástroje, Program.cs
 tests/
-├─ UAI.ZeroVP.UnitTests/            xUnit + Moq – unit a integrační testy (193 testů)
+├─ UAI.ZeroVP.UnitTests/            xUnit + Moq – unit a integrační testy (245 testů)
 │  ├─ Controllers/                  testy kontrolerů
 │  ├─ Data/                         repozitář a JSON perzistence
 │  ├─ Mapping/                      TodoMapper, validace DTO, úkoly uživatele
@@ -143,7 +143,7 @@ dotnet run --project src/UAI.ZeroVP.API --launch-profile instance-2
 ```
 
 Obě instance používají stejný soubor `data/todos.json`. V odpovědi na `GET /api/info` se
-liší hodnotami `instanceId` a `processId`.
+liší hodnotou `instanceId`.
 
 ### Docker a Docker Compose
 
@@ -159,11 +159,11 @@ liší hodnotami `instanceId` a `processId`.
 
   | Služba | Adresa na hostiteli | `InstanceId` |
   |---|---|---|
-  | `api-1` | `http://localhost:5258` (`/swagger`, `/mcp`) | `api-1` |
-  | `api-2` | `http://localhost:5259` (`/swagger`, `/mcp`) | `api-2` |
+  | `api-1` | `http://localhost:5258` (`/swagger`) | `api-1` |
+  | `api-2` | `http://localhost:5259` (`/swagger`) | `api-2` |
 
   Obě repliky sdílejí pojmenovaný svazek `todo-data:/app/data` se souborem `todos.json`.
-  Běží v prostředí `Production`, Swagger je zapnutý přes `Swagger__Enabled=true`.
+  Běží v prostředí `Production`, Swagger je zapnutý přes `Swagger__Enabled=true` a `/mcp` je výchozím nastavením vypnuté (`Mcp__Enabled=false`; pro lokální testování lze přepnout na `true`).
 
 Sestavení samotného image: `docker build -t zerovp .` (vždy z kořene repozitáře).
 
@@ -171,26 +171,26 @@ Sestavení samotného image: `docker build -t zerovp .` (vždy z kořene repozit
 
 | Metoda | Cesta | Popis |
 |---|---|---|
-| `GET` | `/api/todos` | Seznam úkolů; volitelné filtry `?isCompleted=true\|false` a `?userId=...` |
-| `GET` | `/api/todos/{id}` | Detail úkolu (`404` + `ProblemDetails`, pokud neexistuje) |
+| `GET` | `/api/todos` | Seznam úkolů; volitelné filtry `?isCompleted=true\|false` a `?userId=...` (`200 OK`, `500` + `ProblemDetails`) |
+| `GET` | `/api/todos/{id}` | Detail úkolu (`200 OK`, nebo `404` + `ProblemDetails`, pokud neexistuje) |
 | `POST` | `/api/todos` | Založení úkolu → `201 Created` + hlavička `Location` (`400` + `ValidationProblemDetails`) |
-| `POST` | `/api/todos/repeat` | Založení týdenní řady úkolů → `201 Created` |
-| `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu |
-| `POST` | `/api/todos/{id}/complete` | Označení úkolu za dokončený |
-| `DELETE` | `/api/todos/{id}` | Smazání úkolu → `204 No Content` |
-| `GET` | `/api/info` | Informace o instanci (`instanceId`, `machineName`, `processId`, prostředí, uptime, počet úkolů) |
+| `POST` | `/api/todos/repeat` | Založení týdenní řady úkolů → `201 Created` (`400` + `ValidationProblemDetails`) |
+| `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu → `200 OK` (nalezen a upraven), `404` + `ProblemDetails` (nic k úpravě), `400` + `ValidationProblemDetails` |
+| `POST` | `/api/todos/{id}/complete` | Označení úkolu za dokončený → `200 OK` (nalezen a dokončen), `404` + `ProblemDetails` (neexistuje) |
+| `DELETE` | `/api/todos/{id}` | Smazání úkolu → `204 No Content` (nalezen a smazán), `404` + `ProblemDetails` (nic ke smazání) |
+| `GET` | `/api/info` | Informace o instanci (`instanceId`, `machineName`, prostředí, `version` z `Api:Version`, `uptime`, počet úkolů; `500` + `ProblemDetails`) |
 | `GET` | `/health` | Kontrola zdraví (text `Healthy`) – volá ji `HEALTHCHECK` v Dockerfile; ve specifikaci OpenAPI není |
 | `GET` | `/swagger` | Swagger UI |
-| `GET` | `/openapi/v1.json` | Specifikace OpenAPI |
-| `POST` | `/mcp` | Read-only MCP server pro AI asistenty – viz [`docs/mcp.md`](docs/mcp.md) |
+| `GET` | `/openapi/v1.json` | Specifikace OpenAPI (verze z `Api:Version`, výchozí `v1`) |
+| `POST` | `/mcp` | Read-only MCP server pro AI asistenty (zapnuto jen při `Mcp:Enabled = true`) – viz [`docs/mcp.md`](docs/mcp.md) |
 
 Připravené požadavky k odzkoušení jsou v souboru [`src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`](src/UAI.ZeroVP.API/UAI.ZeroVP.API.http).
 
 ### Identifikace uživatele a filtr „Moje úkoly“ (`?userId=...`)
 
-Úkol může mít volitelný identifikátor uživatele `userId` (např. uživatelské jméno nebo e-mail):
-* **DTO a validace:** pole `userId` je v `TodoItemDto`, `CreateTodoItemRequest`, `RepeatTodoItemRequest` a `UpdateTodoItemRequest`, maximálně 200 znaků (`[StringLength(200)]`).
-* **Normalizace:** okrajové mezery se ořežou (`Trim()`). Prázdný řetězec nebo samé mezery se uloží jako `null` („bez uživatele“).
+Každý úkol musí mít vlastníka `userId` (např. uživatelské jméno nebo e-mail):
+* **DTO a validace:** pole `userId` je povinné v `TodoItemDto`, `CreateTodoItemRequest`, `RepeatTodoItemRequest` a `UpdateTodoItemRequest` (`[Required]`, `1–200` znaků přes `[StringLength(200, MinimumLength = 1)]`). Chybějící nebo prázdné `userId` vrátí `400 ValidationProblemDetails`.
+* **Normalizace a zpětná kompatibilita:** okrajové mezery se při mapování ořežou (`Trim()`). Pokud se načte starší soubor `todos.json` se záznamy bez `userId`, aplikace je zaloguje jako varování a přiřadí jim výchozího vlastníka `"team"`.
 * **Filtrování:** `GET /api/todos?userId=jan.novak` vrátí jen úkoly daného uživatele. Filtr jde kombinovat s `?isCompleted=false`. Bez `userId` (nebo s prázdným) se vrátí úkoly všech uživatelů.
 
 ### Termín splnění (`dueAtUtc`)
@@ -212,7 +212,7 @@ Jednou atomickou operací založí první úkol a zadaný počet dalších týde
 - `priority` (`Low` | `Normal` | `High`, výchozí `Normal`): priorita úkolu.
 - `firstDueAtUtc` (DateTimeOffset, povinný): datum a čas prvního výskytu v UTC.
 - `repeatCount` (int, povinný, 1–52): počet dalších týdenních opakování po prvním termínu.
-- `userId` (string, volitelný, max 200 znaků): přiřadí se všem vytvořeným výskytům.
+- `userId` (string, povinný, 1–200 znaků): vlastník úkolů přiřazený všem vytvořeným výskytům.
 
 Například `repeatCount: 3` vytvoří **4 samostatné úkoly** s termíny `firstDueAtUtc`, +7, +14 a +21 dní.
 Odpověď `201 Created` obsahuje seznam vytvořených `TodoItemDto`, každý s vlastním `id` a `dueAtUtc`.
@@ -281,6 +281,7 @@ Aplikace vystavuje read-only server podle standardu **Model Context Protocol** n
 
 > [!WARNING]
 > Endpoint `/mcp` je **bez autentizace** a je určený jen pro lokální vývoj a výuku. Nevystavujte ho do veřejné sítě.
+> V prostředí `Production` (`appsettings.json`) je proto výchozím nastavením **vypnutý** (`Mcp:Enabled = false`, vrací `404`), v `Development` (`appsettings.Development.json`) je zapnutý (`Mcp:Enabled = true`). V kontejneru ho lze zapnout proměnnou prostředí `Mcp__Enabled=true`.
 
 Podrobnosti najdete v **[`docs/mcp.md`](docs/mcp.md)**: schémata nástrojů, chybové stavy, MCP Inspector,
 nastavení VS Code/GitHub Copilot a Antigravity a poznámka ke škálování.
@@ -289,7 +290,7 @@ nastavení VS Code/GitHub Copilot a Antigravity a poznámka ke škálování.
 
 ### Unit a integrační testy
 
-Projekt `tests/UAI.ZeroVP.UnitTests` (xUnit, Moq) obsahuje **174 testů**: repozitář, JSON perzistenci,
+Projekt `tests/UAI.ZeroVP.UnitTests` (xUnit, Moq) obsahuje **245 testů**: repozitář, JSON perzistenci,
 mapování, kontrolery, middleware, MCP nástroje a integrační testy endpointu `/mcp`.
 
 ```bash

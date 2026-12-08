@@ -56,16 +56,16 @@ Go through the list for your tier and tick every item before you return.
 
 ### Data (`src/UAI.ZeroVP.Data/`)
 
-- [ ] New `TodoItem` property has an XML comment **and is copied in `TodoItem.Clone()`**.
-- [ ] New `ITodoRepository` method: `async`, `CancellationToken cancellationToken = default` last, XML comment,
-      implemented in `InMemoryTodoRepository`.
-- [ ] Repository clones on the way in and out; updates use the `TryGetValue` + `TryUpdate` loop.
+- [ ] New `TodoItem` property uses `{ get; init; }` and has an English XML comment (no `ICloneable` / `Clone()`).
+- [ ] New or changed `ITodoRepository` method: `ValueTask` / `ValueTask<T>`, `CancellationToken cancellationToken = default` last, complete XML comments including `<exception>`,
+      implemented directly with `async` / `await` in `InMemoryTodoRepository` (no generic `MutateAsync<T>` / `ReadAsync<T>` wrappers or manual `new ValueTask<T>(...)`).
+- [ ] Repository stores immutable `TodoItem` instances without cloning, rejects `Guid.Empty` (`ArgumentException`), sorts explicitly via `OrderByDescending` / `ThenBy`, and updates with the `TryGetValue` + `TryUpdate` loop.
 - [ ] Time from the injected `TimeProvider`; seed data still has exactly 18 items.
-- [ ] A `todos.json` written before this change still loads (nullable/default for new properties).
+- [ ] JSON persistence deserializes `List<TodoItem>` and fails fast with `JsonException` on corrupted/invalid files without overwriting them (no `List<TodoItem?>` or legacy `userId` backfill).
 
 ### API (`src/UAI.ZeroVP.API/`)
 
-- [ ] `TodoMapper`: `ToDto`, `ToEntity`, `ToEntities`, `ApplyTo` each handle the new field deliberately; time via `nowUtc`.
+- [ ] `TodoMapper`: `ToDto`, `ToEntity`, `ToEntities`, `ApplyTo` each handle the new field deliberately (`ApplyTo` and `SetCompletionState` use `with` expressions for immutable `TodoItem` updates); time via `nowUtc`.
 - [ ] Controller action: `[ProducesResponseType]` for every status, `<param>` and `<response code>` docs,
       `{id:guid}` route constraint, `CancellationToken` passed to the repository.
 - [ ] 404 via `NotFoundTodo(id)`, 201 via `CreatedAtRoute(nameof(GetById), ...)`; never return entities.
@@ -82,7 +82,7 @@ Go through the list for your tier and tick every item before you return.
 
 | Pitfall | Symptom | Prevention |
 | ----- | ----- | ----- |
-| Property not copied in `Clone()` | Value is lost after save/read, test sees `null` | Add the property to `Clone()` in the same edit |
+| Property omitted in `TodoMapper` `with`-expression update | Value reverts or is lost on PUT/complete | Handle the property across `ToDto`, `ToEntity`, `ToEntities`, and `ApplyTo` |
 | Missing XML comment on a public member | `CS1591` warning = failed build | Comment every public type/member you add |
 | `DateTimeOffset.UtcNow` in `src/` | Non-deterministic tests / review rejection | Use `TimeProvider` / `nowUtc` |
 | File saved without BOM | Diacritics broken, release gate fails | New `.cs` files start with UTF-8 BOM |

@@ -58,15 +58,15 @@ whenever the diff context is not enough. Cite every finding as `File:line` in th
 
 ### Dimension 2 – C# & .NET 10 Code Quality
 
-- [ ] Every new or changed `TodoItem` property walks all seven steps of `SOUL.md` §3.1: XML doc on non-sealed `record TodoItem : ICloneable, IComparable<TodoItem>`, `Clone()` / `ICloneable`, `TodoItemDto`,
-      request DTOs with DataAnnotations (including optional `DueAtUtc` on `Create`/`Update`), all four `TodoMapper` methods (`ToDto`, `ToEntity`, `ToEntities`, `ApplyTo`),
-      nullable or defaulted for backward-compatible `todos.json` (except `UserId`, which is required once `0VP-T2-35` merges and is backfilled on load), seed kept at exactly **18** items, all with an owner.
+- [ ] Every new or changed `TodoItem` property walks all six steps of `SOUL.md` §3.1: XML doc on non-sealed immutable `record TodoItem : IComparable<TodoItem>` (`{ get; init; }` on all properties, no `ICloneable` or `Clone()`), `TodoItemDto`,
+      request DTOs with DataAnnotations (including optional `DueAtUtc` on `Create`/`Update`) and required `UserId`, all four `TodoMapper` methods (`ToDto`, `ToEntity`, `ToEntities`, `ApplyTo` — with `ApplyTo` and `SetCompletionState` using `with` expressions),
+      Fail-Fast `List<TodoItem>` JSON persistence (`JsonException` on corrupted/invalid files without overwriting; no `List<TodoItem?>` or legacy `"team"` `userId` backfill), seed kept at exactly **18** items, all with an owner.
 - [ ] Zero `DateTimeOffset.UtcNow`, `DateTime.UtcNow` or `DateTime.Now` in `src/`; time comes from `TimeProvider` or `nowUtc`.
 - [ ] Validation uses DataAnnotations on DTOs (no manual `if` checks in actions); errors are RFC 9457 `ProblemDetails` /
       `ValidationProblemDetails`; `[ProducesResponseType]` for every status code (including `500 ProblemDetails` on touched controllers); `{id:guid}`; `CancellationToken` passed through; no `!await` in `if` or inline ternary `return await ... ? ... : ...`; no `Assembly.GetExecutingAssembly()` or `Process.GetCurrentProcess()` in controllers; API version read once (`Api:Version`, shared with OpenAPI) and no process id returned *(transitional `ProcessId` allowed until `0VP-T2-35` merges)*.
 - [ ] Every public type and member has English `/// <summary>` (plus `<param>`, `<response code>`, `<example>` like neighbours); no `CS1591`.
 - [ ] MCP tools keep `[McpServerTool(Name = "...", ReadOnly = true)]`, `[Description]` on method and every parameter, throw `McpException` with the id; `Program.cs` (if touched) gates `/mcp` behind `Mcp:Enabled`.
-- [ ] `ITodoRepository` / `InMemoryTodoRepository` (if touched) use `ValueTask`/`ValueTask<T>`, expose `GetAllAsync` / `GetByStatusAsync(TodoStatusFilter)` / `GetByUserIdAsync(string userId, TodoStatusFilter)` (no nullable multi-filter method, no `TodoQueryFilter`), use every accepted `CancellationToken`, document the `null` result of `GetByIdAsync`, use `StringComparer.Ordinal`, implement `IDisposable`, validate storage writability at startup (`InitializeAsync`) without `Task.Delay` over `UnauthorizedAccessException`, persist write-through with inter-process locking when `StorageFilePath` is set, preserve `TryGetValue` + `TryUpdate` loop and all-or-nothing `AddRangeAsync` rollback; `TodoStorageHostedService` uses 2-method `IHostedService`.
+- [ ] `ITodoRepository` / `InMemoryTodoRepository` (if touched) use `ValueTask`/`ValueTask<T>` with direct `async`/`await` (no generic `MutateAsync<T>`/`ReadAsync<T>` wrappers or manual `new ValueTask<T>(...)`), carry complete `<exception>` XML docs, expose `GetAllAsync` / `GetByStatusAsync(TodoStatus)` / `GetByUserIdAsync(string userId, TodoStatus? status = null)` with `TodoStatus { Open, Closed }` (no `All` enum member, no `TodoQueryFilter`), validate `Guid.Empty` and duplicate JSON IDs, sort explicitly via `OrderByDescending`/`ThenBy`, use every accepted `CancellationToken`, document the `null` result of `GetByIdAsync`, use `StringComparer.Ordinal`, implement `IDisposable`, store immutable `TodoItem` records without cloning, validate storage writability at startup (`InitializeAsync`) without `Task.Delay` over `UnauthorizedAccessException`, enforce Fail-Fast `JsonException` without overwriting corrupted `todos.json`, persist write-through with inter-process locking when `StorageFilePath` is set, preserve `TryGetValue` + `TryUpdate` loop and all-or-nothing `AddRangeAsync` rollback; `TodoStorageHostedService` uses 2-method `IHostedService`.
 - [ ] Added and modified `.cs` files have a UTF-8 BOM: every `MISSING_BOM` line of the byte check is a finding at `<path>:1`
       (trust the byte check, not the diff text; if it is `unavailable`, say so in the Summary); no `#pragma warning disable`,
       `#nullable disable`, `!` null-forgiving operator or `NoWarn`; no whitespace errors.
@@ -77,7 +77,7 @@ whenever the diff context is not enough. Cite every finding as `File:line` in th
 - [ ] Controller and MCP unit tests use `new Mock<ITodoRepository>(MockBehavior.Strict)` with every optional argument explicit in `Setup` / `Verify`.
 - [ ] New or changed DataAnnotations are exercised via `Validator.TryValidateObject(..., validateAllProperties: true)` or HTTP integration tests.
 - [ ] Happy path, 400, 404 and issue edge cases are asserted meaningfully (no tautologies); names follow `Method_Scenario_ExpectedResult`.
-- [ ] Zero existing tests or assertions deleted, skipped (`Skip =`) or weakened.
+- [ ] Zero existing tests or assertions deleted, skipped (`Skip =`) or weakened unless the linked issue explicitly supersedes that prior contract (in which case affected tests are updated to assert the new specification).
 
 ### Dimension 4 – Review Boundaries & Documentation
 

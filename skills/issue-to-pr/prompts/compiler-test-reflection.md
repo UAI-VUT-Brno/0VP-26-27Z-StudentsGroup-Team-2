@@ -72,7 +72,7 @@ Typical causes in this repository:
 | `CS8618` / `CS8602` | New non-nullable property without initialiser, or missing null check |
 | `MockException` (Strict) | New code calls a repository method that the test does not `Setup` |
 | Expected `201`, actual `200` | Action returns `Ok(...)` instead of `CreatedAtRoute(...)` |
-| Expected value, actual `null` after save/reload | Property not copied in `TodoItem.Clone()` or not mapped in `TodoMapper` |
+| Expected value, actual `null` after save/reload | Property not mapped in `TodoMapper` (`ToDto`, `ToEntity`, `ToEntities`, or `ApplyTo` `with`-expression) |
 | Count off by N in seeded-data tests | Seed data changed; it must stay at 18 items |
 | Different timestamp | `DateTimeOffset.UtcNow` used instead of `TimeProvider` / `nowUtc` |
 
@@ -87,7 +87,7 @@ Decide for each failing test:
 ## Step 3 – Patch
 
 - Change only the lines your hypotheses point to. No refactoring, no reformatting.
-- Never delete, skip or weaken a test; never add `#pragma warning disable`, `NoWarn`, `#nullable disable` or `!`.
+- Never delete, skip or weaken a test (unless the issue explicitly supersedes its contract as decided in Step 2); never add `#pragma warning disable`, `NoWarn`, `#nullable disable` or `!`.
 - Keep UTF-8 BOM and existing line endings.
 - Verify the cheapest way first (`dotnet build ... --configuration Release`, or `dotnet test ... --filter "FullyQualifiedName~<Class>"`),
   then run the full `dotnet test UAI.ZeroVP.sln --configuration Release`.

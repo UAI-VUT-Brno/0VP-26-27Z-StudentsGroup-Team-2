@@ -42,7 +42,7 @@ and against the acceptance criteria of the linked issue. The orchestrator posts 
 ## Grounding
 
 - The **PR head** is the truth. Read changed files in full with `git show <head_sha>:<path>` whenever the diff hunk alone
-  cannot settle a finding (surrounding members, `Clone()`, all four `TodoMapper` methods, existing tests, `.csproj` references).
+  cannot settle a finding (surrounding members, immutable `TodoItem` properties, all four `TodoMapper` methods, existing tests, `.csproj` references).
   The local working tree may be a different branch.
 - Never report a finding you have not confirmed in the actual head content. Every finding cites `File:line` of the head version.
 - Never guess missing requirements. If the linked issue is contradictory or underspecified on core behaviour, report a `BLOCKING`
@@ -54,11 +54,10 @@ Work through all four dimensions in `prompts/review-pull-request.md`:
 
 1. **Architectural Layering:** one-way `DTO <- Data <- API <- UnitTests` `ProjectReference`s, no new projects or NuGet packages without
    an issue request, no `UAI.ZeroVP.Data.InMemory` in controllers or `TodoMcpTools`, singleton repository lifecycle preserved.
-2. **C# & .NET 10 Code Quality:** seven-step `TodoItem` propagation (`Clone()`, all 4 `TodoMapper` methods, DTOs, JSON compatibility,
-   18-item seed), `TimeProvider` / `nowUtc` determinism, DataAnnotations + RFC 9457 `ProblemDetails`, `[ProducesResponseType]`,
+2. **C# & .NET 10 Code Quality:** six-step `TodoItem` propagation (immutable `init`-only properties without `Clone()`, all 4 `TodoMapper` methods using `with` expressions, DTOs, Fail-Fast `List<TodoItem>` JSON persistence without corrupted-file overwrite or legacy `userId` backfill, 18-item seed), `TimeProvider` / `nowUtc` determinism, DataAnnotations + RFC 9457 `ProblemDetails`, `[ProducesResponseType]`,
    `CS1591` XML docs, read-only MCP tools, UTF-8 BOM on `.cs`, no diagnostic suppression.
 3. **Tests:** linked-issue acceptance criteria covered, `MockBehavior.Strict` with explicit expression-tree arguments,
-   DataAnnotations exercised via `Validator.TryValidateObject` or HTTP tests, 400/404/edge cases, no deleted, skipped or weakened tests.
+   DataAnnotations exercised via `Validator.TryValidateObject` or HTTP tests, 400/404/edge cases, no deleted, skipped or weakened tests unless the linked issue explicitly supersedes that prior contract.
 4. **Review Boundaries:** protected paths untouched, docs (`README.md`, `.http`) match the contract, severity calibrated per `SOUL.md` §5.
 
 ## Severity calibration (`SOUL.md` §5)

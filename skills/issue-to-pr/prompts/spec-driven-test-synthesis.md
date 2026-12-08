@@ -43,11 +43,11 @@ Work through every applicable item before you return:
 - [ ] **Breaking sites updated:** Search all of `tests/` for every symbol listed in *Breaking sites* and update every call site, constructor call, and Moq `Setup(...)` / `Verify(...)` so every optional argument is passed explicitly (C# expression trees cannot use optional arguments → `CS0854`).
 - [ ] **Strict mocks:** New controller and MCP unit-test mocks use `new Mock<ITodoRepository>(MockBehavior.Strict)` and set up every repository call required by the HTTP/MCP contract.
 - [ ] **DTO DataAnnotations validation:** Every new or changed `[Required]`, `[StringLength]`, `[Range]` or other validation attribute is tested explicitly via `Validator.TryValidateObject(..., new ValidationContext(...), results, validateAllProperties: true)` (both valid boundary and invalid boundary cases).
-- [ ] **Repository & `Clone()` round-trip:** `InMemoryTodoRepository` tests verify real storage round-trips (proving `TodoItem.Clone()` preserves new fields on write and read), filtering/normalization rules, 18-item seed preservation if touched, and legacy `todos.json` deserialization compatibility (missing new JSON fields load safely).
+- [ ] **Repository & immutable round-trip:** `InMemoryTodoRepository` tests verify real storage round-trips, `TodoStatus { Open, Closed }` and nullable `TodoStatus?` filtering, `Guid.Empty` rejection, 18-item seed preservation if touched, and Fail-Fast `JsonException` on corrupted or duplicate-ID `todos.json` files (without overwriting the file).
 - [ ] **Mapper coverage:** `TodoMapper` tests cover all four methods (`ToDto`, `ToEntity`, `ToEntities`, `ApplyTo`) using deterministic `nowUtc` values where applicable.
 - [ ] **MCP integration:** If `TodoMcpTools` changed, `McpServerIntegrationTests` (using the shared `McpTestFixture`) verifies `InputSchema`, `ReadOnlyHint`, exact published tool count, and end-to-end tool calls.
 - [ ] **Criterion coverage & naming:** Every entry in *New test cases* exists, covers its mapped acceptance criterion, follows `Method_Scenario_ExpectedResult`, and tests one behaviour per method (covering happy path, validation 400s, unknown-id 404s, and edge cases).
-- [ ] **Integrity & encoding:** No existing test deleted, skipped (`Skip =`) or weakened; new `.cs` files start with UTF-8 BOM (`EF BB BF`) and follow 4-space indentation with a final newline.
+- [ ] **Integrity & encoding:** No existing test deleted, skipped (`Skip =`) or weakened unless the issue explicitly supersedes a prior contract (in which case update affected tests to assert the new specification); new `.cs` files start with UTF-8 BOM (`EF BB BF`) and follow 4-space indentation with a final newline.
 
 ## Common pitfalls (check them explicitly)
 

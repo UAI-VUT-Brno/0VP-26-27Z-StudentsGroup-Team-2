@@ -9,7 +9,7 @@ the issue wins only if it says so explicitly. Otherwise follow the rule and ment
 | Project | Folder | Contains | May reference |
 | ----- | ----- | ----- | ----- |
 | `UAI.ZeroVP.DTO` | `src/UAI.ZeroVP.DTO/` | Public request/response records (`Requests/`, `Responses/`) and `TodoPriority` (`Enums/`). DataAnnotations only. | nothing |
-| `UAI.ZeroVP.Data` | `src/UAI.ZeroVP.Data/` | Entity `Entities/TodoItem.cs`, contracts `Abstractions/ITodoRepository.cs` & `TodoStatusFilter.cs`, implementation `InMemory/InMemoryTodoRepository.cs` & `TodoStorageHostedService.cs`, DI registration `DependencyInjection/DataServiceCollectionExtensions.cs` | `DTO` |
+| `UAI.ZeroVP.Data` | `src/UAI.ZeroVP.Data/` | Entity `Entities/TodoItem.cs`, contracts `Abstractions/ITodoRepository.cs` & `TodoStatus.cs`, implementation `InMemory/InMemoryTodoRepository.cs` & `TodoStorageHostedService.cs`, DI registration `DependencyInjection/DataServiceCollectionExtensions.cs` | `DTO` |
 | `UAI.ZeroVP.API` | `src/UAI.ZeroVP.API/` | `Program.cs`, `Runtime/`, `Controllers/`, `Mapping/TodoMapper.cs`, `Mcp/TodoMcpTools.cs`, `Middleware/` | `DTO`, `Data` |
 | `UAI.ZeroVP.UnitTests` | `tests/UAI.ZeroVP.UnitTests/` | xUnit tests organized in `Controllers/`, `Data/`, `Mapping/`, `Mcp/`, `Middleware/`, `Fixtures/` (Moq, FluentAssertions, `Microsoft.AspNetCore.Mvc.Testing`) | `API`, `Data` |
 
@@ -40,19 +40,18 @@ The repository is a **singleton** on purpose because the data lives in the insta
 A new field must flow through every layer. Missing one step compiles fine and silently loses data,
 so check the whole list:
 
-1. `TodoItem` in `src/UAI.ZeroVP.Data/Entities/TodoItem.cs`: keep `TodoItem` as a non-sealed `public record TodoItem : ICloneable, IComparable<TodoItem>` (`CompareTo` orders by `Priority` descending, then `CreatedAtUtc` ascending); add any new property with an English XML doc comment.
-2. `TodoItem.Clone()` & `ICloneable`: a record cannot declare a member named `Clone` (CS8859), so keep the typed copy as the extension method `TodoItemExtensions.Clone(this TodoItem item) => item with { }` and the explicit `object ICloneable.Clone() => this.Clone();` in `TodoItem`, so `Id` and every property are preserved on every repository read and write.
-3. `TodoItemDto`: add it if clients should see it. Keep internal fields such as `UpdatedAtUtc` out of the DTO.
-4. Request DTOs (`Requests/CreateTodoItemRequest.cs`, `Requests/UpdateTodoItemRequest.cs`, `Requests/RepeatTodoItemRequest.cs`): add writable fields (including optional `DueAtUtc` on `CreateTodoItemRequest` and `UpdateTodoItemRequest`) with DataAnnotations validation. Every task has an owner: `TodoItem.UserId` is `required string` and `UserId` carries `[Required]` on all three request DTOs (missing `userId` → `400`); older `todos.json` items without `userId` are logged and assigned the seed owner `"team"` on load *(transitional optional `UserId` allowed until `0VP-T2-35` merges)*.
-5. `TodoMapper` in `src/UAI.ZeroVP.API/Mapping/TodoMapper.cs`:
+1. `TodoItem` in `src/UAI.ZeroVP.Data/Entities/TodoItem.cs`: keep `TodoItem` as a non-sealed immutable `public record TodoItem : IComparable<TodoItem>` with `{ get; init; }` on every property (`CompareTo` orders by `Priority` descending, then `CreatedAtUtc` ascending); do not implement `ICloneable` or `Clone()` extension methods; add any new property with an English XML doc comment.
+2. `TodoItemDto`: add it if clients should see it. Keep internal fields such as `UpdatedAtUtc` out of the DTO.
+3. Request DTOs (`Requests/CreateTodoItemRequest.cs`, `Requests/UpdateTodoItemRequest.cs`, `Requests/RepeatTodoItemRequest.cs`): add writable fields (including optional `DueAtUtc` on `CreateTodoItemRequest` and `UpdateTodoItemRequest`) with DataAnnotations validation. Every task has an owner: `TodoItem.UserId` is `required string` and `UserId` carries `[Required]` on all three request DTOs (missing `userId` → `400`).
+4. `TodoMapper` in `src/UAI.ZeroVP.API/Mapping/TodoMapper.cs`:
    - `ToDto` (entity → DTO),
    - `ToEntity` (`CreateTodoItemRequest` → entity),
    - `ToEntities` (`RepeatTodoItemRequest` → weekly series),
-   - `ApplyTo` (`UpdateTodoItemRequest` → existing entity).
+   - `ApplyTo` (`UpdateTodoItemRequest` → returns a new `TodoItem` via C# `with` expression; same for `SetCompletionState`).
 
    Decide for each method whether the field is set, copied or left alone, and test that decision.
-6. JSON persistence (`Todo:StorageFilePath`): `TodoItem` is serialised as is. A new property must be nullable or have a safe default, so older `todos.json` files without it still load.
-7. Sample data (`InMemoryTodoRepository.Seed()`): do not add or remove seeded tasks.
+5. Fail-fast JSON persistence (`Todo:StorageFilePath`): deserialize `List<TodoItem>` directly (no nullable `List<TodoItem?>` elements and no runtime legacy `UserId` `"team"` backfill). Start from scratch (seeding if enabled) only when the storage file does not exist (`FileNotFoundException` / `DirectoryNotFoundException`); when an existing file is malformed or contains `null`, empty/whitespace `UserId`, `Guid.Empty`, or duplicate `Id`s, throw `JsonException` (Fail-Fast) without overwriting the corrupted file. New optional properties added in future features must be nullable or have a safe default.
+6. Sample data (`InMemoryTodoRepository.Seed()`): do not add or remove seeded tasks.
    Tests rely on exactly **18** seeded items (`SeededItemCount` in two test classes, plus `McpServerIntegrationTests`).
    Give existing seeded items a value for the new field only if the issue needs it.
 
@@ -105,11 +104,11 @@ Follow `src/UAI.ZeroVP.API/Mcp/TodoMcpTools.cs`. The MCP server at `/mcp` is **r
 
 ## 7. Repository and concurrency
 
-- `ITodoRepository` methods return `ValueTask` / `ValueTask<T>` (avoiding `Task.FromResult` allocations on synchronous paths) and take `CancellationToken cancellationToken = default` as the last parameter.
-- Expose parameterless `GetAllAsync(CancellationToken)`, `GetByStatusAsync(TodoStatusFilter, CancellationToken)` and `GetByUserIdAsync(string userId, TodoStatusFilter, CancellationToken)` with non-nullable `userId` and enum `TodoStatusFilter { All, Open, Completed }` (no single method taking every nullable filter combination, no `TodoQueryFilter`). Controllers and MCP tools map the `?isCompleted=` query parameter explicitly (absent → `All`, `true` → `Completed`, `false` → `Open`).
+- `ITodoRepository` methods return `ValueTask` / `ValueTask<T>` (avoiding `Task.FromResult` allocations on synchronous paths), take `CancellationToken cancellationToken = default` as the last parameter, and carry complete `<exception cref="...">` XML documentation (`ArgumentNullException`, `ArgumentException`, `ArgumentOutOfRangeException`, `InvalidOperationException`, `OperationCanceledException`, `JsonException`, `IOException`).
+- Expose parameterless `GetAllAsync(CancellationToken)`, `GetByStatusAsync(TodoStatus, CancellationToken)` and `GetByUserIdAsync(string userId, TodoStatus? status = null, CancellationToken)` with non-nullable `userId` and pure discriminated-union enum `TodoStatus { Open, Closed }` in `src/UAI.ZeroVP.Data/Abstractions/TodoStatus.cs` (no `All` enum member — "enumerator is not a filter"; `null` means no status filter; no `TodoQueryFilter`). Controllers and MCP tools map the `?isCompleted=` query parameter explicitly via `TodoStatusMapping` (*absent → `null`*, `true → Closed`, `false → Open`).
 - Every method that accepts a `CancellationToken` calls `ThrowIfCancellationRequested()` and passes it to all I/O. Compare `UserId` with `StringComparer.Ordinal` (normalized on write, never `.Trim()` on read), avoid dense ternary one-liners in `GetByIdAsync`, and document its `null` result in `<returns>`.
-- `InMemoryTodoRepository` keeps items in a `ConcurrentDictionary<Guid, TodoItem>`, implements `IDisposable` (`SemaphoreSlim`), performs no synchronous file I/O in its constructor, and **clones on the way in and on the way out**.
-- Validate storage directory writability once at startup (`InitializeAsync`) instead of retrying `UnauthorizedAccessException` with `Task.Delay`. When `StorageFilePath` is configured, persist mutations write-through with an inter-process lock (`*.lock` + atomic `.tmp` replace) and synchronize from disk.
+- `InMemoryTodoRepository` keeps immutable `TodoItem` records in a `ConcurrentDictionary<Guid, TodoItem>` without cloning, implements `IDisposable` (`SemaphoreSlim`), performs no synchronous file I/O in its constructor, implements `ValueTask` / `ValueTask<T>` methods directly with `async` / `await` (operating lock-free on `_items` when `_storageFilePath` is `null` and using `await` for file persistence — no generic `MutateAsync<T>` / `ReadAsync<T>` wrappers or manual `new ValueTask<T>(...)`), rejects `Guid.Empty` (`ArgumentException`) on writes and duplicate JSON IDs (`JsonException`) on load, and sorts explicitly via `.OrderByDescending(item => item.Priority).ThenBy(item => item.CreatedAtUtc)`.
+- Validate storage directory writability once at startup (`InitializeAsync`) instead of retrying `UnauthorizedAccessException` with `Task.Delay`. When `StorageFilePath` is configured, deserialize `List<TodoItem>` (no `List<TodoItem?>` or runtime `"team"` backfill), enforce Fail-Fast `JsonException` on corrupted/invalid files without overwriting them, and persist mutations write-through with an inter-process lock (`*.lock` + atomic `.tmp` replace).
 - `TodoStorageHostedService` implements 2-method `IHostedService` (`StartAsync`/`StopAsync`) rather than 6-method `IHostedLifecycleService`, passes `CancellationToken`, and logs via `ILogger<TodoStorageHostedService>`.
 - Keep the `UpdateAsync` loop: `TryGetValue` + `TryUpdate(id, replacement, existing)` retried until it succeeds or the item disappears. It is last-writer-wins.
 - `AddRangeAsync` is all-or-nothing. On a duplicate id it removes everything the batch already added.
@@ -123,12 +122,12 @@ Follow `src/UAI.ZeroVP.API/Mcp/TodoMcpTools.cs`. The MCP server at `/mcp` is **r
   Every repository call the new code makes needs a matching `Setup`, otherwise the test throws `MockException`.
 - Moq setups are expression trees and cannot use optional arguments. When a parameter is added to an
   `ITodoRepository` method, every existing `Setup`/`Verify` of that method must pass the new argument explicitly
-  (for example `r.GetAllAsync(It.IsAny<CancellationToken>())` or `r.GetByUserIdAsync("alice", TodoStatusFilter.Open, It.IsAny<CancellationToken>())`). Otherwise the build fails with `CS0854`.
+  (for example `r.GetAllAsync(It.IsAny<CancellationToken>())` or `r.GetByUserIdAsync("alice", TodoStatus.Open, It.IsAny<CancellationToken>())`). Otherwise the build fails with `CS0854`.
   Search all of `tests/` for the method name before changing a signature.
 - Repository tests use a real `InMemoryTodoRepository` (`SeedSampleData = false` unless the test needs the sample data).
 - MCP end-to-end tests use the shared `McpTestFixture` (Kestrel on a dynamic port). Do not create a second fixture type.
 - Name tests `Method_Scenario_ExpectedResult` and keep one behaviour per test.
-- Never delete, skip (`Skip =`) or weaken an existing assertion to make the suite pass.
+- Never delete, skip (`Skip =`) or weaken an existing assertion to make the suite pass, unless the issue explicitly supersedes that prior contract (in which case update the affected tests to assert the new specification).
 
 ## 9. Files and encoding
 

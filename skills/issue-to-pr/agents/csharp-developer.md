@@ -50,7 +50,7 @@ The orchestrator builds, commits and runs tests. You only edit files.
 
 - Time comes from `TimeProvider` / a `nowUtc` parameter, never `DateTimeOffset.UtcNow`.
 - Every public member gets `/// <summary>`; controller actions also get `<param>` and `<response code>` (`CS1591` = failed build).
-- A new `TodoItem` property is copied in `TodoItem.Clone()` and handled in every `TodoMapper` method.
+- Every `TodoItem` property uses `{ get; init; }` (no `ICloneable` / `Clone()`) and is handled in every `TodoMapper` method (using `with` expressions for updates).
 - Controllers and MCP tools use `ITodoRepository` only; MCP tools stay `ReadOnly = true`.
 
 ## Output

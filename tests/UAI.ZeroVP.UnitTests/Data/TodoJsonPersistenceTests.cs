@@ -273,7 +273,7 @@ public sealed class TodoJsonPersistenceTests : IDisposable
     }
 
     [Fact]
-    public async Task InitializeAsync_DirectoryCannotBeCreated_ThrowsInvalidOperationException()
+    public async Task InitializeAsync_DirectoryCannotBeCreated_ThrowsOriginalIOException()
     {
         // A file stands where the storage directory should be, so the directory cannot be created.
         Directory.CreateDirectory(_directory);
@@ -281,13 +281,15 @@ public sealed class TodoJsonPersistenceTests : IDisposable
         File.WriteAllText(blocker, "not a directory");
         var repository = CreateRepository(storageFilePath: Path.Combine(blocker, "todos.json"));
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => repository.InitializeAsync());
+        // The original exception from the file system is not wrapped into another type.
+        var exception = await Assert.ThrowsAnyAsync<IOException>(() => repository.InitializeAsync());
 
-        Assert.Contains("not writable", exception.Message);
+        Assert.IsNotType<InvalidOperationException>(exception);
+        Assert.False(File.Exists(Path.Combine(blocker, "todos.json")));
     }
 
     [Fact]
-    public async Task InitializeAsync_ReadOnlyDirectory_ThrowsInvalidOperationException()
+    public async Task InitializeAsync_ReadOnlyDirectory_ThrowsUnauthorizedAccessException()
     {
         if (OperatingSystem.IsWindows())
         {
@@ -302,7 +304,7 @@ public sealed class TodoJsonPersistenceTests : IDisposable
         {
             var repository = CreateRepository();
 
-            await Assert.ThrowsAsync<InvalidOperationException>(() => repository.InitializeAsync());
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => repository.InitializeAsync());
             Assert.False(File.Exists(StorageFilePath));
         }
         finally
@@ -568,7 +570,7 @@ public sealed class TodoJsonPersistenceTests : IDisposable
 
         using var host = BuildHost(storageFilePath: Path.Combine(blocker, "todos.json"));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartAsync());
+        await Assert.ThrowsAnyAsync<IOException>(() => host.StartAsync());
     }
 
     [Fact]

@@ -667,9 +667,22 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     }
 
     /// <summary>
-    /// Opens the lock file exclusively. While another instance holds it, opening fails with an
-    /// <see cref="IOException"/> (sharing violation); the wait is bounded by <see cref="LockFileTimeout"/>.
-    /// Missing permissions (<see cref="UnauthorizedAccessException"/>) are not retried.
+    /// Opens <c>&lt;StorageFilePath&gt;.lock</c> exclusively (<see cref="FileShare.None"/>) and keeps it open
+    /// for the whole operation.
+    /// <para>
+    /// Why: several instances (e.g. <c>api-1</c> and <c>api-2</c>) share one <c>todos.json</c>. Each operation
+    /// reads the file, changes the tasks and writes the file back; if two instances did that at the same
+    /// time, the later write would overwrite the earlier one. The <see cref="SemaphoreSlim"/> only protects
+    /// against other requests in the same process, so a lock that every process sees is needed: the
+    /// operating system lets only one process at a time open the lock file with <see cref="FileShare.None"/>.
+    /// </para>
+    /// <para>
+    /// How: while another instance holds the file, opening fails with an <see cref="IOException"/> (sharing
+    /// violation), so it is retried every <see cref="LockFileRetryInterval"/> (25 ms). After
+    /// <see cref="LockFileTimeout"/> (10 s) a <see cref="TimeoutException"/> is thrown instead of waiting
+    /// forever. Missing permissions (<see cref="UnauthorizedAccessException"/>) are not retried, because
+    /// waiting does not fix them. The lock file itself stays empty; only holding it open matters.
+    /// </para>
     /// </summary>
     private static async Task<FileStream> OpenLockFileAsync(string lockFilePath, CancellationToken cancellationToken)
     {

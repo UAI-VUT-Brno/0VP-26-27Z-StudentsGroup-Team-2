@@ -48,11 +48,11 @@ public sealed class InMemoryTodoRepositoryRepeatTests
     // --- DueAtUtc on the entity -------------------------------------------------
 
     [Fact]
-    public void Clone_CopiesDueAtUtc()
+    public void WithExpression_PreservesDueAtUtc()
     {
         var item = CreateItem(FirstDue);
 
-        Assert.Equal(FirstDue, item.Clone().DueAtUtc);
+        Assert.Equal(FirstDue, (item with { }).DueAtUtc);
     }
 
     [Fact]
@@ -132,21 +132,18 @@ public sealed class InMemoryTodoRepositoryRepeatTests
     }
 
     [Fact]
-    public async Task AddRangeAsync_ReturnedAndInputItems_AreIndependentCopies()
+    public async Task AddRangeAsync_WithEmptyGuidInBatch_ThrowsArgumentExceptionAndStoresNothing()
     {
         var repository = CreateEmptyRepository();
-        var items = CreateWeeklyItems(2);
+        var items = new List<TodoItem>
+        {
+            CreateItem(FirstDue),
+            CreateItem(FirstDue.AddDays(7), Guid.Empty)
+        };
 
-        var result = await repository.AddRangeAsync(items);
-        items[0].Title = "Changed in input";
-        items[0].DueAtUtc = null;
-        result[1].Title = "Changed in result";
+        await Assert.ThrowsAsync<ArgumentException>(async () => await repository.AddRangeAsync(items));
 
-        var first = await repository.GetByIdAsync(items[0].Id);
-        var second = await repository.GetByIdAsync(items[1].Id);
-        Assert.Equal("Weekly task", first!.Title);
-        Assert.Equal(FirstDue, first.DueAtUtc);
-        Assert.Equal("Weekly task", second!.Title);
+        Assert.Equal(0, await repository.CountAsync());
     }
 
     // --- AddRangeAsync – all-or-nothing ---------------------------------------
@@ -235,15 +232,17 @@ public sealed class InMemoryTodoRepositoryRepeatTests
         var items = CreateWeeklyItems(3);
         await repository.AddRangeAsync(items);
 
-        var first = (await repository.GetByIdAsync(items[0].Id))!;
-        first.IsCompleted = true;
-        first.CompletedAtUtc = Now.AddHours(1);
+        var first = (await repository.GetByIdAsync(items[0].Id))! with
+        {
+            IsCompleted = true,
+            CompletedAtUtc = Now.AddHours(1)
+        };
         await repository.UpdateAsync(first);
 
         Assert.True((await repository.GetByIdAsync(items[0].Id))!.IsCompleted);
         Assert.Equal(FirstDue, (await repository.GetByIdAsync(items[0].Id))!.DueAtUtc);
         Assert.False((await repository.GetByIdAsync(items[1].Id))!.IsCompleted);
         Assert.False((await repository.GetByIdAsync(items[2].Id))!.IsCompleted);
-        Assert.Single(await repository.GetByStatusAsync(TodoStatusFilter.Completed));
+        Assert.Single(await repository.GetByStatusAsync(TodoStatus.Closed));
     }
 }

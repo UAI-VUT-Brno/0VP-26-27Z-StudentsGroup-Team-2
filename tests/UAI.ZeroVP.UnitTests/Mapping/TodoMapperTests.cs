@@ -34,8 +34,10 @@ public sealed class TodoMapperTests
     [Fact]
     public void ToDto_CopiesAllPublicFields()
     {
-        var entity = CreateEntity(isCompleted: true, completedAtUtc: Now);
-        entity.Priority = TodoPriority.High;
+        var entity = CreateEntity(isCompleted: true, completedAtUtc: Now) with
+        {
+            Priority = TodoPriority.High
+        };
 
         var dto = entity.ToDto();
 
@@ -134,16 +136,17 @@ public sealed class TodoMapperTests
             UserId = "jan.novak"
         };
 
-        request.ApplyTo(entity, Now);
+        var updated = request.ApplyTo(entity, Now);
 
-        Assert.Equal(originalId, entity.Id);
-        Assert.Equal(CreatedAt, entity.CreatedAtUtc);
-        Assert.Equal("Nový název", entity.Title);
-        Assert.Null(entity.Description);
-        Assert.Equal(TodoPriority.High, entity.Priority);
-        Assert.True(entity.IsCompleted);
-        Assert.Equal(Now, entity.CompletedAtUtc);
-        Assert.Equal(Now, entity.UpdatedAtUtc);
+        Assert.Equal(originalId, updated.Id);
+        Assert.Equal(CreatedAt, updated.CreatedAtUtc);
+        Assert.Equal("Nový název", updated.Title);
+        Assert.Null(updated.Description);
+        Assert.Equal(TodoPriority.High, updated.Priority);
+        Assert.True(updated.IsCompleted);
+        Assert.Equal(Now, updated.CompletedAtUtc);
+        Assert.Equal(Now, updated.UpdatedAtUtc);
+        Assert.Equal("Úkol", entity.Title);
     }
 
     // --- SetCompletionState -----------------------------------------------------
@@ -153,11 +156,12 @@ public sealed class TodoMapperTests
     {
         var entity = CreateEntity();
 
-        entity.SetCompletionState(isCompleted: true, Now);
+        var updated = entity.SetCompletionState(isCompleted: true, Now);
 
-        Assert.True(entity.IsCompleted);
-        Assert.Equal(Now, entity.CompletedAtUtc);
-        Assert.Equal(Now, entity.UpdatedAtUtc);
+        Assert.True(updated.IsCompleted);
+        Assert.Equal(Now, updated.CompletedAtUtc);
+        Assert.Equal(Now, updated.UpdatedAtUtc);
+        Assert.False(entity.IsCompleted);
     }
 
     [Fact]
@@ -165,11 +169,11 @@ public sealed class TodoMapperTests
     {
         var entity = CreateEntity(isCompleted: true, completedAtUtc: CreatedAt);
 
-        entity.SetCompletionState(isCompleted: true, Now);
+        var updated = entity.SetCompletionState(isCompleted: true, Now);
 
-        Assert.True(entity.IsCompleted);
-        Assert.Equal(CreatedAt, entity.CompletedAtUtc);
-        Assert.Equal(Now, entity.UpdatedAtUtc);
+        Assert.True(updated.IsCompleted);
+        Assert.Equal(CreatedAt, updated.CompletedAtUtc);
+        Assert.Equal(Now, updated.UpdatedAtUtc);
     }
 
     [Fact]
@@ -177,11 +181,11 @@ public sealed class TodoMapperTests
     {
         var entity = CreateEntity(isCompleted: true, completedAtUtc: CreatedAt);
 
-        entity.SetCompletionState(isCompleted: false, Now);
+        var updated = entity.SetCompletionState(isCompleted: false, Now);
 
-        Assert.False(entity.IsCompleted);
-        Assert.Null(entity.CompletedAtUtc);
-        Assert.Equal(Now, entity.UpdatedAtUtc);
+        Assert.False(updated.IsCompleted);
+        Assert.Null(updated.CompletedAtUtc);
+        Assert.Equal(Now, updated.UpdatedAtUtc);
     }
 
     [Fact]
@@ -189,10 +193,10 @@ public sealed class TodoMapperTests
     {
         var entity = CreateEntity();
 
-        entity.SetCompletionState(isCompleted: false, Now);
+        var updated = entity.SetCompletionState(isCompleted: false, Now);
 
-        Assert.False(entity.IsCompleted);
-        Assert.Null(entity.CompletedAtUtc);
-        Assert.Equal(Now, entity.UpdatedAtUtc);
+        Assert.False(updated.IsCompleted);
+        Assert.Null(updated.CompletedAtUtc);
+        Assert.Equal(Now, updated.UpdatedAtUtc);
     }
 }

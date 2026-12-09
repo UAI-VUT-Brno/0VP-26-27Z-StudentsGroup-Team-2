@@ -547,6 +547,8 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// </summary>
     private async Task WriteFileAsync(string path, IEnumerable<TodoItem> items, CancellationToken cancellationToken)
     {
+        // Order inside the file only (oldest first, stable diffs of todos.json); the order returned
+        // by the API is defined separately in ToSortedList.
         var ordered = items
             .OrderBy(item => item.CreatedAtUtc)
             .ThenBy(item => item.Id)

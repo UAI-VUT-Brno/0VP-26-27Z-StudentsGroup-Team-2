@@ -366,7 +366,7 @@ public sealed class InMemoryTodoRepositoryTests
     public async Task GetAllAsync_SamePriorityAndCreationTime_OrdersById()
     {
         var repository = CreateEmptyRepository();
-        var created = DateTimeOffset.UtcNow;
+        var created = new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
         var ids = new[]
         {
             new Guid("33333333-3333-3333-3333-333333333333"),

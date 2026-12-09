@@ -59,7 +59,7 @@ Go through the list for your tier and tick every item before you return.
 - [ ] New `TodoItem` property uses `{ get; init; }` and has an English XML comment (no `ICloneable` / `Clone()`).
 - [ ] New or changed `ITodoRepository` method: `ValueTask` / `ValueTask<T>`, `CancellationToken cancellationToken = default` last, complete XML comments including `<exception>`,
       implemented directly with `async` / `await` in `InMemoryTodoRepository` (no generic `MutateAsync<T>` / `ReadAsync<T>` wrappers or manual `new ValueTask<T>(...)`).
-- [ ] Repository stores immutable `TodoItem` instances without cloning, rejects `Guid.Empty` (`ArgumentException`), sorts explicitly via `OrderByDescending` / `ThenBy`, and updates with the `TryGetValue` + `TryUpdate` loop.
+- [ ] Repository stores immutable `TodoItem` instances without cloning, rejects `Guid.Empty` (`ArgumentException`), sorts explicitly via `OrderByDescending` / `ThenBy`, and changes `_items` only under the storage lock (disk first, then memory; no `ConcurrentDictionary`).
 - [ ] Time from the injected `TimeProvider`; seed data still has exactly 18 items.
 - [ ] JSON persistence deserializes `List<TodoItem>` and fails fast with `JsonException` on corrupted/invalid files without overwriting them (no `List<TodoItem?>` or legacy `userId` backfill).
 

@@ -206,6 +206,24 @@ public sealed class InMemoryTodoRepositoryTests
         Assert.Null(await repository.GetByIdAsync(Guid.NewGuid()));
     }
 
+    [Fact]
+    public async Task AddAsync_WithoutStorageFile_InParallel_LosesNoTask()
+    {
+        // Without a storage file the tasks live only in a Dictionary guarded by the in-process lock;
+        // parallel requests must still not lose or corrupt any task.
+        const int taskCount = 200;
+        var repository = CreateEmptyRepository();
+        await repository.InitializeAsync();
+        var items = Enumerable.Range(0, taskCount).Select(i => CreateItem($"Úkol {i}")).ToList();
+
+        await Task.WhenAll(items.Select(item => Task.Run(async () => await repository.AddAsync(item))));
+
+        Assert.Equal(taskCount, await repository.CountAsync());
+        Assert.Equal(
+            items.Select(item => item.Id).Order(),
+            (await repository.GetAllAsync()).Select(item => item.Id).Order());
+    }
+
     // --- Validace Guid a neměnnost uložených záznamů ---------------------------
 
     [Fact]

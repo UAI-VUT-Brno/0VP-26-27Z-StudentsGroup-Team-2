@@ -376,6 +376,29 @@ public sealed class TodoJsonPersistenceTests : IDisposable
     }
 
     [Fact]
+    public async Task FailedDiskWrite_LeavesTasksInMemoryUnchanged()
+    {
+        var repository = await CreateInitializedRepositoryAsync();
+        var kept = CreateItem("Kept");
+        await repository.AddAsync(kept);
+
+        // Without the storage file the tasks in memory are used as they are (no reload), and a directory
+        // standing where the temporary file should be created makes the next write fail.
+        File.Delete(StorageFilePath);
+        var blocker = Directory.CreateDirectory($"{StorageFilePath}.tmp");
+
+        var lost = CreateItem("Lost");
+        await Assert.ThrowsAnyAsync<Exception>(async () => await repository.AddAsync(lost));
+
+        blocker.Delete();
+        Assert.Null(await repository.GetByIdAsync(lost.Id));
+        Assert.Equal(1, await repository.CountAsync());
+
+        await repository.SaveToFileAsync();
+        Assert.Equal(1, CountTasksInFile());
+    }
+
+    [Fact]
     public async Task WrittenFile_IsReadableJson_WithEnumsAsStrings()
     {
         var repository = await CreateInitializedRepositoryAsync();

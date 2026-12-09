@@ -19,8 +19,8 @@ namespace UAI.ZeroVP.Data.InMemory;
 /// Error policy: a failure in <see cref="StartAsync"/> is intentionally not caught (fail-fast).
 /// Without a writable directory and a valid storage file the application must not start, and the
 /// original exception (<see cref="UnauthorizedAccessException"/>, <see cref="IOException"/>,
-/// <see cref="JsonException"/>) tells the administrator what to fix. A failure in <see cref="StopAsync"/>
-/// is only logged, so the rest of the shutdown can still finish.
+/// <see cref="JsonException"/>) tells the administrator what to fix. In <see cref="StopAsync"/>, file-system,
+/// lock-timeout, cancellation and JSON failures are only logged, so the rest of the shutdown can still finish.
 /// </para>
 /// </summary>
 public sealed class TodoStorageHostedService : IHostedService

@@ -97,6 +97,8 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// <exception cref="UnauthorizedAccessException">The storage directory is not writable (missing permissions).</exception>
     /// <exception cref="IOException">The storage directory cannot be created or a file cannot be created in it.</exception>
     /// <exception cref="InvalidOperationException">The storage file path has no directory.</exception>
+    /// <exception cref="TimeoutException">Another instance holds the storage lock file for too long.</exception>
+    /// <exception cref="OperationCanceledException">The <paramref name="cancellationToken"/> was cancelled.</exception>
     /// <exception cref="JsonException">The existing storage file is corrupted or contains invalid task data.</exception>
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {

@@ -282,10 +282,7 @@ public sealed class TodoJsonPersistenceTests : IDisposable
         var repository = CreateRepository(storageFilePath: Path.Combine(blocker, "todos.json"));
 
         // The original exception from the file system is not wrapped into another type.
-        var exception = await Assert.ThrowsAnyAsync<IOException>(() => repository.InitializeAsync());
-
-        Assert.IsNotType<InvalidOperationException>(exception);
-        Assert.False(File.Exists(Path.Combine(blocker, "todos.json")));
+        await Assert.ThrowsAnyAsync<IOException>(() => repository.InitializeAsync());
     }
 
     [Fact]

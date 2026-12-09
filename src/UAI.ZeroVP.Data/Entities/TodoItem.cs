@@ -10,10 +10,10 @@ namespace UAI.ZeroVP.Data.Entities;
 /// </summary>
 /// <remarks>
 /// An immutable <c>record</c> with value equality (properties use <c>init</c> accessors and updates
-/// produce a new instance via <c>with</c> expressions). The default sort order (<see cref="CompareTo(TodoItem?)"/>)
-/// is <see cref="Priority"/> descending, then <see cref="CreatedAtUtc"/> ascending.
+/// produce a new instance via <c>with</c> expressions). The order in which tasks are returned is defined
+/// in one place only, by the repository (<c>InMemoryTodoRepository.ToSortedList</c>).
 /// </remarks>
-public record TodoItem : IComparable<TodoItem>
+public record TodoItem
 {
     /// <summary>Jednoznačný identifikátor úkolu.</summary>
     public required Guid Id { get; init; }
@@ -44,26 +44,4 @@ public record TodoItem : IComparable<TodoItem>
 
     /// <summary>Interní audit – poslední změna záznamu. Do DTO se nepromítá.</summary>
     public DateTimeOffset UpdatedAtUtc { get; init; }
-
-    /// <summary>
-    /// Compares by the domain sort order: <see cref="Priority"/> descending, then <see cref="CreatedAtUtc"/> ascending.
-    /// A <c>null</c> item sorts before any non-null item (the .NET convention).
-    /// </summary>
-    /// <param name="other">The item to compare with, or <c>null</c>.</param>
-    /// <returns>A negative number if this item comes first, zero if both have the same position, otherwise a positive number.</returns>
-    public int CompareTo(TodoItem? other)
-    {
-        if (other is null)
-        {
-            return 1;
-        }
-
-        int byPriority = other.Priority.CompareTo(Priority);
-        if (byPriority != 0)
-        {
-            return byPriority;
-        }
-
-        return CreatedAtUtc.CompareTo(other.CreatedAtUtc);
-    }
 }

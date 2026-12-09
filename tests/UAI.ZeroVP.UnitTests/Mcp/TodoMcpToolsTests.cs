@@ -24,6 +24,12 @@ public sealed class TodoMcpToolsTests
         _tools = new TodoMcpTools(_repository.Object);
     }
 
+    [Fact]
+    public void Constructor_NullRepository_ThrowsArgumentNullException()
+    {
+        Assert.Equal("repository", Assert.Throws<ArgumentNullException>(() => new TodoMcpTools(null!)).ParamName);
+    }
+
     private static TodoItem CreateEntity(string title, bool isCompleted = false, string userId = "team") => new()
     {
         Id = Guid.NewGuid(),

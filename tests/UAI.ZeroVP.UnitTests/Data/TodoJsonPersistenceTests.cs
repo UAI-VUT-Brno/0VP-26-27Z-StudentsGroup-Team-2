@@ -206,6 +206,18 @@ public sealed class TodoJsonPersistenceTests : IDisposable
     }
 
     [Fact]
+    public async Task InitializeAsync_FileWithBlankTitle_ThrowsJsonException_AndLeavesFileUntouched()
+    {
+        const string content = """[{"id":"11111111-1111-1111-1111-111111111111","title":"   ","priority":"Normal","isCompleted":false,"createdAtUtc":"2026-10-20T08:00:00Z","userId":"alice"}]""";
+        WriteStorageFile(content);
+
+        var repository = CreateRepository(seedSampleData: true);
+
+        await Assert.ThrowsAsync<JsonException>(() => repository.InitializeAsync());
+        Assert.Equal(content, File.ReadAllText(StorageFilePath));
+    }
+
+    [Fact]
     public async Task InitializeAsync_FileWithEmptyGuid_ThrowsJsonException_AndLeavesFileUntouched()
     {
         const string content = """

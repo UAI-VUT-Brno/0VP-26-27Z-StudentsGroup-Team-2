@@ -61,7 +61,7 @@ Inspect the diff and open the full affected files in `src/`, `tests/`, `README.m
 
 ### Pass 2 – Silent `.NET 10` & Domain Invariants
 Verify every invariant that compiles cleanly even when violated:
-- [ ] `TodoItem` is a non-sealed immutable `record` implementing `IComparable<TodoItem>` with `{ get; init; }` on all properties (no `ICloneable` or `Clone()` extension); new properties have English XML docs.
+- [ ] `TodoItem` is a non-sealed immutable `record` (no `IComparable<TodoItem>`; the order lives only in `ToSortedList`) with `{ get; init; }` on all properties (no `ICloneable` or `Clone()` extension); new properties have English XML docs.
 - [ ] All four `TodoMapper` methods (`ToDto`, `ToEntity`, `ToEntities`, `ApplyTo`) handle new/optional fields (including `DueAtUtc` on `Create`/`Update`) explicitly and consistently, and `ApplyTo` / `SetCompletionState` return new `TodoItem` instances via `with` expressions; `UserId` is required on the entity and request DTOs.
 - [ ] Time flows via `TimeProvider` / `nowUtc` — zero `DateTimeOffset.UtcNow` or `DateTime.Now` in `src/`.
 - [ ] Production constructors in `src/` validate required dependencies via `ArgumentNullException.ThrowIfNull(...)`, never fall back to `NullLogger<T>.Instance` or nullable DI defaults, and perform no synchronous file I/O.

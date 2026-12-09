@@ -40,7 +40,7 @@ The repository is a **singleton** on purpose because the data lives in the insta
 A new field must flow through every layer. Missing one step compiles fine and silently loses data,
 so check the whole list:
 
-1. `TodoItem` in `src/UAI.ZeroVP.Data/Entities/TodoItem.cs`: keep `TodoItem` as a non-sealed immutable `public record TodoItem : IComparable<TodoItem>` with `{ get; init; }` on every property (`CompareTo` orders by `Priority` descending, then `CreatedAtUtc` ascending); do not implement `ICloneable` or `Clone()` extension methods; add any new property with an English XML doc comment.
+1. `TodoItem` in `src/UAI.ZeroVP.Data/Entities/TodoItem.cs`: keep `TodoItem` as a non-sealed immutable `public record TodoItem` with `{ get; init; }` on every property (no `IComparable<TodoItem>`: the returned order is defined only in `InMemoryTodoRepository.ToSortedList` — `Priority` descending, then `CreatedAtUtc` ascending, then `Id`); do not implement `ICloneable` or `Clone()` extension methods; add any new property with an English XML doc comment.
 2. `TodoItemDto`: add it if clients should see it. Keep internal fields such as `UpdatedAtUtc` out of the DTO.
 3. Request DTOs (`Requests/CreateTodoItemRequest.cs`, `Requests/UpdateTodoItemRequest.cs`, `Requests/RepeatTodoItemRequest.cs`): add writable fields (including optional `DueAtUtc` on `CreateTodoItemRequest` and `UpdateTodoItemRequest`) with DataAnnotations validation. Every task has an owner: `TodoItem.UserId` is `required string` and `UserId` carries `[Required]` on all three request DTOs (missing `userId` → `400`).
 4. `TodoMapper` in `src/UAI.ZeroVP.API/Mapping/TodoMapper.cs`:

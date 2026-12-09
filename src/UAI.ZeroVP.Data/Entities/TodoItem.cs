@@ -9,48 +9,41 @@ namespace UAI.ZeroVP.Data.Entities;
 /// které se ven z API nikdy neposílá.
 /// </summary>
 /// <remarks>
-/// A <c>record</c> with value equality. The default sort order (<see cref="CompareTo(TodoItem?)"/>)
+/// An immutable <c>record</c> with value equality (properties use <c>init</c> accessors and updates
+/// produce a new instance via <c>with</c> expressions). The default sort order (<see cref="CompareTo(TodoItem?)"/>)
 /// is <see cref="Priority"/> descending, then <see cref="CreatedAtUtc"/> ascending.
-/// C# forbids members named <c>Clone</c> in records (CS8859), so the typed copy is the
-/// <see cref="TodoItemExtensions.Clone(TodoItem)"/> extension method and <see cref="ICloneable"/>
-/// is implemented explicitly.
 /// </remarks>
-public record TodoItem : ICloneable, IComparable<TodoItem>
+public record TodoItem : IComparable<TodoItem>
 {
     /// <summary>Jednoznačný identifikátor úkolu.</summary>
     public required Guid Id { get; init; }
 
     /// <summary>Krátký název úkolu.</summary>
-    public required string Title { get; set; }
+    public required string Title { get; init; }
 
     /// <summary>Volitelný podrobnější popis.</summary>
-    public string? Description { get; set; }
+    public string? Description { get; init; }
 
     /// <summary>Priorita úkolu.</summary>
-    public TodoPriority Priority { get; set; } = TodoPriority.Normal;
+    public TodoPriority Priority { get; init; } = TodoPriority.Normal;
 
     /// <summary>Příznak, zda je úkol hotový.</summary>
-    public bool IsCompleted { get; set; }
+    public bool IsCompleted { get; init; }
 
     /// <summary>Okamžik vytvoření (UTC).</summary>
     public required DateTimeOffset CreatedAtUtc { get; init; }
 
     /// <summary>Okamžik dokončení (UTC), nebo <c>null</c> pokud úkol hotový není.</summary>
-    public DateTimeOffset? CompletedAtUtc { get; set; }
+    public DateTimeOffset? CompletedAtUtc { get; init; }
 
     /// <summary>Due date (UTC), or <c>null</c> if the task has no due date.</summary>
-    public DateTimeOffset? DueAtUtc { get; set; }
+    public DateTimeOffset? DueAtUtc { get; init; }
 
     /// <summary>Identifier of the user who owns the task (required; every task has an owner).</summary>
-    public required string UserId { get; set; }
+    public required string UserId { get; init; }
 
     /// <summary>Interní audit – poslední změna záznamu. Do DTO se nepromítá.</summary>
-    public DateTimeOffset UpdatedAtUtc { get; set; }
-
-    /// <summary>
-    /// Returns a copy of the entity as <see cref="object"/>; same as <see cref="TodoItemExtensions.Clone(TodoItem)"/>.
-    /// </summary>
-    object ICloneable.Clone() => this.Clone();
+    public DateTimeOffset UpdatedAtUtc { get; init; }
 
     /// <summary>
     /// Compares by the domain sort order: <see cref="Priority"/> descending, then <see cref="CreatedAtUtc"/> ascending.

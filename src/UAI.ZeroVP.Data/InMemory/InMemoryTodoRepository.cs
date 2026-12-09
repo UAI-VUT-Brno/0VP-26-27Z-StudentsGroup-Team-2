@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
@@ -41,28 +40,8 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     {
         WriteIndented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        Converters = { new JsonStringEnumConverter() },
-        TypeInfoResolver = new DefaultJsonTypeInfoResolver
-        {
-            Modifiers = { AllowMissingLegacyUserId }
-        }
+        Converters = { new JsonStringEnumConverter() }
     };
-
-    private static void AllowMissingLegacyUserId(JsonTypeInfo typeInfo)
-    {
-        if (typeInfo.Type != typeof(TodoItem))
-        {
-            return;
-        }
-
-        foreach (var property in typeInfo.Properties)
-        {
-            if (string.Equals(property.Name, "userId", StringComparison.OrdinalIgnoreCase))
-            {
-                property.IsRequired = false;
-            }
-        }
-    }
 
     // How long an operation waits for another instance holding the lock file before it gives up.
     private static readonly TimeSpan LockFileTimeout = TimeSpan.FromSeconds(10);
@@ -75,7 +54,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     private readonly ILogger<InMemoryTodoRepository> _logger;
     private readonly string? _storageFilePath;
 
-    // True when the tasks in memory are not in the storage file (it was deleted or corrupted while running).
+    // True when the tasks in memory are not in the storage file (it disappeared while running).
     private bool _hasUnsavedChanges;
     private bool _isInitialized;
 
@@ -109,12 +88,14 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// <summary>
     /// Prepares the storage once at startup. Without a storage file it only inserts the sample data
     /// (when <see cref="InMemoryTodoOptions.SeedSampleData"/> is set). With a storage file it first checks
-    /// that the directory is writable, then loads the tasks from the file; when the file is missing or
-    /// corrupted, it starts from scratch (with the sample data when enabled) and writes the initial file.
-    /// Calling it again does nothing.
+    /// that the directory is writable, then loads the tasks from the file; when the file does not exist yet,
+    /// it starts from scratch (with the sample data when enabled) and writes the initial file.
+    /// When an existing storage file is corrupted or invalid, <see cref="JsonException"/> is thrown (fail-fast)
+    /// and the file is never overwritten. Calling it again does nothing.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <exception cref="InvalidOperationException">The storage directory is not writable.</exception>
+    /// <exception cref="JsonException">The existing storage file is corrupted or contains invalid task data.</exception>
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -139,14 +120,9 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
         await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
         {
-            var (loaded, backfilledOwners) = await TryReadFileAsync(_storageFilePath, isStartup: true, cancellationToken);
+            var loaded = await ReadFileIfExistsAsync(_storageFilePath, isStartup: true, cancellationToken);
             if (loaded is not null)
             {
-                if (backfilledOwners)
-                {
-                    await WriteFileAsync(_storageFilePath, loaded, cancellationToken);
-                }
-
                 ReplaceItems(loaded);
                 _logger.LogInformation("Loaded {Count} tasks from {StorageFilePath}.", loaded.Count, _storageFilePath);
             }
@@ -168,13 +144,14 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
     /// <summary>
     /// Writes the tasks held in memory to <see cref="InMemoryTodoOptions.StorageFilePath"/>, but only when
-    /// the file is still missing or corrupted (it was deleted or damaged while the application was running).
+    /// the file is still missing (it was deleted while the application was running).
     /// The file is read again under the lock first: when it is valid, it already holds the latest state
     /// (possibly with newer changes of another instance sharing the file), so nothing is written.
     /// Every change is already written through, so in normal operation there is nothing to save.
     /// Does nothing when no storage file is configured.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
+    /// <exception cref="JsonException">The existing storage file is corrupted or contains invalid task data.</exception>
     public async Task SaveToFileAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -194,257 +171,333 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
                 return;
             }
 
-            await WriteFileAsync(_storageFilePath, _items.Values.ToList(), cancellationToken);
+            await WriteFileAsync(_storageFilePath, _items.Values, cancellationToken);
         }
     }
 
     /// <inheritdoc />
-    public ValueTask<IReadOnlyList<TodoItem>> GetAllAsync(CancellationToken cancellationToken = default)
+    public async ValueTask<IReadOnlyList<TodoItem>> GetAllAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        return ReadAsync(items => ToSortedList(items.Values), cancellationToken);
+        if (_storageFilePath is null)
+        {
+            return ToSortedList(_items.Values);
+        }
+
+        await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
+        {
+            await ReloadAsync(_storageFilePath, cancellationToken);
+            return ToSortedList(_items.Values);
+        }
     }
 
     /// <inheritdoc />
-    public ValueTask<IReadOnlyList<TodoItem>> GetByStatusAsync(TodoStatusFilter status, CancellationToken cancellationToken = default)
+    public async ValueTask<IReadOnlyList<TodoItem>> GetByStatusAsync(TodoStatus status, CancellationToken cancellationToken = default)
     {
         EnsureDefined(status);
         cancellationToken.ThrowIfCancellationRequested();
 
-        return ReadAsync(
-            items => ToSortedList(items.Values.Where(item => MatchesStatus(item, status))),
-            cancellationToken);
+        if (_storageFilePath is null)
+        {
+            return ToSortedList(_items.Values.Where(item => MatchesStatus(item, status)));
+        }
+
+        await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
+        {
+            await ReloadAsync(_storageFilePath, cancellationToken);
+            return ToSortedList(_items.Values.Where(item => MatchesStatus(item, status)));
+        }
     }
 
     /// <inheritdoc />
-    public ValueTask<IReadOnlyList<TodoItem>> GetByUserIdAsync(string userId, TodoStatusFilter status, CancellationToken cancellationToken = default)
+    public async ValueTask<IReadOnlyList<TodoItem>> GetByUserIdAsync(string userId, TodoStatus? status = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
-        EnsureDefined(status);
+        if (status is not null)
+        {
+            EnsureDefined(status.Value);
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
 
-        return ReadAsync(
-            items => ToSortedList(items.Values.Where(item =>
-                StringComparer.Ordinal.Equals(item.UserId, userId) && MatchesStatus(item, status))),
-            cancellationToken);
+        if (_storageFilePath is null)
+        {
+            return FilterByUserAndStatus(_items.Values, userId, status);
+        }
+
+        await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
+        {
+            await ReloadAsync(_storageFilePath, cancellationToken);
+            return FilterByUserAndStatus(_items.Values, userId, status);
+        }
     }
 
     /// <inheritdoc />
-    public ValueTask<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    public async ValueTask<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        return ReadAsync<TodoItem?>(items =>
+        if (_storageFilePath is null)
         {
-            if (!items.TryGetValue(id, out var item))
+            if (!_items.TryGetValue(id, out var item))
             {
                 return null;
             }
 
-            return item.Clone();
-        }, cancellationToken);
-    }
+            return item;
+        }
 
-    /// <inheritdoc />
-    public ValueTask<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(item);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var stored = item.Clone();
-
-        return MutateAsync(items =>
+        await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
         {
-            if (!items.TryAdd(stored.Id, stored))
+            await ReloadAsync(_storageFilePath, cancellationToken);
+
+            if (!_items.TryGetValue(id, out var item))
             {
-                throw new InvalidOperationException($"Task with ID {stored.Id} already exists.");
+                return null;
             }
 
-            return (stored.Clone(), true);
-        }, cancellationToken);
+            return item;
+        }
     }
 
     /// <inheritdoc />
-    public ValueTask<IReadOnlyList<TodoItem>> AddRangeAsync(IReadOnlyCollection<TodoItem> items, CancellationToken cancellationToken = default)
+    public async ValueTask<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default)
+    {
+        EnsureValidItem(item, nameof(item));
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (_storageFilePath is null)
+        {
+            if (!_items.TryAdd(item.Id, item))
+            {
+                throw new InvalidOperationException($"Task with ID {item.Id} already exists.");
+            }
+
+            return item;
+        }
+
+        await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
+        {
+            await ReloadAsync(_storageFilePath, cancellationToken);
+
+            var working = new ConcurrentDictionary<Guid, TodoItem>(_items);
+            if (!working.TryAdd(item.Id, item))
+            {
+                throw new InvalidOperationException($"Task with ID {item.Id} already exists.");
+            }
+
+            await WriteFileAsync(_storageFilePath, working.Values, cancellationToken);
+            ReplaceItems(working.Values);
+            return item;
+        }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<TodoItem>> AddRangeAsync(IReadOnlyCollection<TodoItem> items, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(items);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (items.Any(item => item is null))
+        var toStore = ValidateAndCopyBatch(items);
+
+        if (_storageFilePath is null)
         {
-            throw new ArgumentNullException(nameof(items), "The collection contains a null task.");
+            return AddBatchOrRollback(_items, toStore);
         }
 
-        var toStore = items.Select(item => item.Clone()).ToList();
-
-        var duplicateId = toStore.GroupBy(item => item.Id).FirstOrDefault(group => group.Count() > 1)?.Key;
-        if (duplicateId is not null)
+        await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
         {
-            throw new InvalidOperationException($"Task with ID {duplicateId} is in the batch more than once.");
+            await ReloadAsync(_storageFilePath, cancellationToken);
+
+            if (toStore.Count == 0)
+            {
+                return Array.Empty<TodoItem>();
+            }
+
+            var working = new ConcurrentDictionary<Guid, TodoItem>(_items);
+            var added = AddBatchOrRollback(working, toStore);
+
+            await WriteFileAsync(_storageFilePath, working.Values, cancellationToken);
+            ReplaceItems(working.Values);
+            return added;
+        }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<bool> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default)
+    {
+        EnsureValidItem(item, nameof(item));
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (_storageFilePath is null)
+        {
+            return TryReplaceExisting(_items, item);
         }
 
-        return MutateAsync(target =>
+        await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
         {
-            // Items are inserted one by one. If an Id already exists (e.g. another thread
-            // added it in the meantime), everything this batch has added is removed again,
-            // so only part of the repetitions is never stored.
-            var added = new List<TodoItem>(toStore.Count);
-            foreach (var stored in toStore)
+            await ReloadAsync(_storageFilePath, cancellationToken);
+
+            var working = new ConcurrentDictionary<Guid, TodoItem>(_items);
+            if (!TryReplaceExisting(working, item))
             {
-                if (!target.TryAdd(stored.Id, stored))
-                {
-                    foreach (var rollback in added)
-                    {
-                        target.TryRemove(rollback.Id, out _);
-                    }
-
-                    throw new InvalidOperationException($"Task with ID {stored.Id} already exists.");
-                }
-
-                added.Add(stored);
+                return false;
             }
 
-            IReadOnlyList<TodoItem> result = added.Select(item => item.Clone()).ToList();
-            return (result, true);
-        }, cancellationToken);
+            await WriteFileAsync(_storageFilePath, working.Values, cancellationToken);
+            ReplaceItems(working.Values);
+            return true;
+        }
     }
 
     /// <inheritdoc />
-    public ValueTask<bool> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default)
+    public async ValueTask<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(item);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var replacement = item.Clone();
-
-        return MutateAsync(items =>
+        if (_storageFilePath is null)
         {
-            // TryUpdate compares the stored value with the one just read (TodoItem is a record,
-            // so the comparison is by value). If another thread has changed it in the meantime,
-            // the comparison fails and the item is read again.
-            // Without this loop a concurrent write would return false (404 "task not found")
-            // although the task exists. The last writer wins.
-            while (items.TryGetValue(replacement.Id, out var existing))
+            return _items.TryRemove(id, out _);
+        }
+
+        await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
+        {
+            await ReloadAsync(_storageFilePath, cancellationToken);
+
+            var working = new ConcurrentDictionary<Guid, TodoItem>(_items);
+            if (!working.TryRemove(id, out _))
             {
-                if (items.TryUpdate(replacement.Id, replacement, existing))
-                {
-                    return (true, true);
-                }
+                return false;
             }
 
-            return (false, false);
-        }, cancellationToken);
+            await WriteFileAsync(_storageFilePath, working.Values, cancellationToken);
+            ReplaceItems(working.Values);
+            return true;
+        }
     }
 
     /// <inheritdoc />
-    public ValueTask<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    public async ValueTask<int> CountAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        return MutateAsync(items =>
+        if (_storageFilePath is null)
         {
-            var deleted = items.TryRemove(id, out _);
-            return (deleted, deleted);
-        }, cancellationToken);
-    }
+            return _items.Count;
+        }
 
-    /// <inheritdoc />
-    public ValueTask<int> CountAsync(CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        return ReadAsync(items => items.Count, cancellationToken);
+        await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
+        {
+            await ReloadAsync(_storageFilePath, cancellationToken);
+            return _items.Count;
+        }
     }
 
     /// <summary>Releases the in-process storage lock.</summary>
     public void Dispose() => _storageLock.Dispose();
 
-    // --- Read and write paths ---------------------------------------------------
+    // --- Validation & mutation helpers --------------------------------------------
 
-    /// <summary>
-    /// Runs a query over the tasks. Without a storage file it completes synchronously
-    /// (no allocation); with a storage file it reads the latest state of the file first.
-    /// </summary>
-    private ValueTask<T> ReadAsync<T>(Func<ConcurrentDictionary<Guid, TodoItem>, T> query, CancellationToken cancellationToken)
+    private static void EnsureValidItem(TodoItem item, string paramName)
     {
-        if (_storageFilePath is null)
-        {
-            return new ValueTask<T>(query(_items));
-        }
+        ArgumentNullException.ThrowIfNull(item, paramName);
 
-        return ReadFromStorageAsync(_storageFilePath, query, cancellationToken);
-    }
-
-    private async ValueTask<T> ReadFromStorageAsync<T>(
-        string storageFilePath,
-        Func<ConcurrentDictionary<Guid, TodoItem>, T> query,
-        CancellationToken cancellationToken)
-    {
-        await using (await AcquireStorageLockAsync(storageFilePath, cancellationToken))
+        if (item.Id == Guid.Empty)
         {
-            await ReloadAsync(storageFilePath, cancellationToken);
-            return query(_items);
+            throw new ArgumentException("Task ID cannot be empty.", paramName);
         }
     }
 
-    /// <summary>
-    /// Applies a change to the tasks. The mutation returns its result and whether it changed anything.
-    /// Without a storage file it works directly on the dictionary and completes synchronously.
-    /// With a storage file it reloads the latest state, applies the change to a copy, writes the copy
-    /// to the file and only then replaces the state in memory, so a failed write changes nothing.
-    /// </summary>
-    private ValueTask<T> MutateAsync<T>(
-        Func<ConcurrentDictionary<Guid, TodoItem>, (T Result, bool Changed)> mutation,
-        CancellationToken cancellationToken)
+    private static List<TodoItem> ValidateAndCopyBatch(IReadOnlyCollection<TodoItem> items)
     {
-        if (_storageFilePath is null)
+        var seenIds = new HashSet<Guid>(items.Count);
+        var toStore = new List<TodoItem>(items.Count);
+
+        foreach (var item in items)
         {
-            return new ValueTask<T>(mutation(_items).Result);
-        }
-
-        return MutateStorageAsync(_storageFilePath, mutation, cancellationToken);
-    }
-
-    private async ValueTask<T> MutateStorageAsync<T>(
-        string storageFilePath,
-        Func<ConcurrentDictionary<Guid, TodoItem>, (T Result, bool Changed)> mutation,
-        CancellationToken cancellationToken)
-    {
-        await using (await AcquireStorageLockAsync(storageFilePath, cancellationToken))
-        {
-            await ReloadAsync(storageFilePath, cancellationToken);
-
-            var working = new ConcurrentDictionary<Guid, TodoItem>(_items);
-            var (result, changed) = mutation(working);
-
-            if (changed)
+            if (item is null)
             {
-                await WriteFileAsync(storageFilePath, working.Values, cancellationToken);
-                ReplaceItems(working.Values);
+                throw new ArgumentNullException(nameof(items), "The collection contains a null task.");
             }
 
-            return result;
+            if (item.Id == Guid.Empty)
+            {
+                throw new ArgumentException("The collection contains a task with an empty ID.", nameof(items));
+            }
+
+            if (!seenIds.Add(item.Id))
+            {
+                throw new InvalidOperationException($"Task with ID {item.Id} is in the batch more than once.");
+            }
+
+            toStore.Add(item);
         }
+
+        return toStore;
     }
 
+    private static IReadOnlyList<TodoItem> AddBatchOrRollback(ConcurrentDictionary<Guid, TodoItem> target, IReadOnlyList<TodoItem> toStore)
+    {
+        if (toStore.Count == 0)
+        {
+            return Array.Empty<TodoItem>();
+        }
+
+        // Items are inserted one by one. If an Id already exists (e.g. another thread
+        // added it in the meantime), everything this batch has added is removed again,
+        // so only part of the repetitions is never stored.
+        var added = new List<TodoItem>(toStore.Count);
+        foreach (var stored in toStore)
+        {
+            if (!target.TryAdd(stored.Id, stored))
+            {
+                foreach (var rollback in added)
+                {
+                    target.TryRemove(rollback.Id, out _);
+                }
+
+                throw new InvalidOperationException($"Task with ID {stored.Id} already exists.");
+            }
+
+            added.Add(stored);
+        }
+
+        return added;
+    }
+
+    private static bool TryReplaceExisting(ConcurrentDictionary<Guid, TodoItem> target, TodoItem replacement)
+    {
+        // TryUpdate compares the stored value with the one just read (TodoItem is a record,
+        // so the comparison is by value). If another thread has changed it in the meantime,
+        // the comparison fails and the item is read again.
+        // Without this loop a concurrent write would return false (404 "task not found")
+        // although the task exists. The last writer wins.
+        while (target.TryGetValue(replacement.Id, out var existing))
+        {
+            if (target.TryUpdate(replacement.Id, replacement, existing))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // --- Storage file -------------------------------------------------------------
+
     /// <summary>
-    /// Replaces the tasks in memory with the content of the file. When the file is missing or corrupted,
-    /// the tasks in memory are kept and marked as unsaved, so the next change or the shutdown writes them back.
-    /// After a successful load the tasks in memory match the file again, so they are marked as saved.
+    /// Replaces the tasks in memory with the content of the file. When the file is missing,
+    /// the tasks in memory are kept and marked as unsaved, so the shutdown writes them back.
+    /// When the file is corrupted or invalid, <see cref="JsonException"/> propagates (fail-fast).
     /// </summary>
     private async Task ReloadAsync(string storageFilePath, CancellationToken cancellationToken)
     {
-        var (loaded, backfilledOwners) = await TryReadFileAsync(storageFilePath, isStartup: false, cancellationToken);
+        var loaded = await ReadFileIfExistsAsync(storageFilePath, isStartup: false, cancellationToken);
         if (loaded is null)
         {
             _hasUnsavedChanges = true;
             return;
-        }
-
-        if (backfilledOwners)
-        {
-            await WriteFileAsync(storageFilePath, loaded, cancellationToken);
         }
 
         ReplaceItems(loaded);
@@ -461,8 +514,6 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
             _items[item.Id] = item;
         }
     }
-
-    // --- Storage file -------------------------------------------------------------
 
     /// <summary>
     /// Checks once at startup that the storage directory exists (creating it if needed) and that
@@ -488,15 +539,16 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     }
 
     /// <summary>
-    /// Reads the tasks from the file. Returns <c>null</c> when the file does not exist or is corrupted.
+    /// Reads the tasks from the file. Returns <c>null</c> only when the file does not exist yet.
+    /// Throws <see cref="JsonException"/> when an existing file is malformed or contains invalid task data.
     /// </summary>
-    private async Task<(List<TodoItem>? Items, bool BackfilledOwners)> TryReadFileAsync(string path, bool isStartup, CancellationToken cancellationToken)
+    private async Task<List<TodoItem>?> ReadFileIfExistsAsync(string path, bool isStartup, CancellationToken cancellationToken)
     {
-        List<TodoItem?>? items;
+        List<TodoItem>? items;
         try
         {
             await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
-            items = await JsonSerializer.DeserializeAsync<List<TodoItem?>>(stream, JsonOptions, cancellationToken);
+            items = await JsonSerializer.DeserializeAsync<List<TodoItem>>(stream, JsonOptions, cancellationToken);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -509,37 +561,44 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
                 _logger.LogWarning("Storage file {StorageFilePath} has disappeared, keeping the tasks in memory.", path);
             }
 
-            return (null, false);
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogError(ex, "Storage file {StorageFilePath} is corrupted, it will be replaced.", path);
-            return (null, false);
+            return null;
         }
 
-        if (items is null || items.Any(item => item is null))
+        if (items is null)
         {
-            _logger.LogError("Storage file {StorageFilePath} does not contain a list of tasks, it will be replaced.", path);
-            return (null, false);
+            throw new JsonException($"Storage file '{path}' does not contain a task list.");
         }
 
-        var loaded = items.OfType<TodoItem>().ToList();
-        bool backfilledOwners = false;
-        foreach (var item in loaded)
+        var seenIds = new HashSet<Guid>(items.Count);
+        foreach (var item in items)
         {
+            if (item is null)
+            {
+                throw new JsonException($"Storage file '{path}' contains a null task entry.");
+            }
+
+            if (item.Id == Guid.Empty)
+            {
+                throw new JsonException($"Storage file '{path}' contains a task with an empty GUID.");
+            }
+
+            if (string.IsNullOrWhiteSpace(item.Title))
+            {
+                throw new JsonException($"Task '{item.Id}' in '{path}' has no title.");
+            }
+
             if (string.IsNullOrWhiteSpace(item.UserId))
             {
-                item.UserId = DefaultOwnerUserId;
-                backfilledOwners = true;
-                _logger.LogWarning(
-                    "Task {TodoId} in {StorageFilePath} has no userId; assigning default owner '{DefaultOwner}'.",
-                    item.Id,
-                    path,
-                    DefaultOwnerUserId);
+                throw new JsonException($"Task '{item.Id}' in '{path}' has no userId.");
+            }
+
+            if (!seenIds.Add(item.Id))
+            {
+                throw new JsonException($"Storage file '{path}' contains duplicate task ID '{item.Id}'.");
             }
         }
 
-        return (loaded, backfilledOwners);
+        return items;
     }
 
     /// <summary>
@@ -652,24 +711,28 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
     // --- Querying helpers -----------------------------------------------------------
 
-    // Order() uses TodoItem.CompareTo, so the sort order is defined in one place.
+    private static IReadOnlyList<TodoItem> FilterByUserAndStatus(IEnumerable<TodoItem> items, string userId, TodoStatus? status) =>
+        ToSortedList(items.Where(item =>
+            StringComparer.Ordinal.Equals(item.UserId, userId)
+            && (status is null || MatchesStatus(item, status.Value))));
+
     private static IReadOnlyList<TodoItem> ToSortedList(IEnumerable<TodoItem> items) => items
-        .Order()
-        .Select(item => item.Clone())
+        .OrderByDescending(item => item.Priority)
+        .ThenBy(item => item.CreatedAtUtc)
         .ToList();
 
-    private static bool MatchesStatus(TodoItem item, TodoStatusFilter status) => status switch
+    private static bool MatchesStatus(TodoItem item, TodoStatus status) => status switch
     {
-        TodoStatusFilter.Open => !item.IsCompleted,
-        TodoStatusFilter.Completed => item.IsCompleted,
-        _ => true
+        TodoStatus.Open => !item.IsCompleted,
+        TodoStatus.Closed => item.IsCompleted,
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, "Unknown task status.")
     };
 
-    private static void EnsureDefined(TodoStatusFilter status)
+    private static void EnsureDefined(TodoStatus status)
     {
         if (!Enum.IsDefined(status))
         {
-            throw new ArgumentOutOfRangeException(nameof(status), status, "Unknown task status filter.");
+            throw new ArgumentOutOfRangeException(nameof(status), status, "Unknown task status.");
         }
     }
 
@@ -678,7 +741,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// <summary>
     /// Inserts sample tasks, so the API does not return an empty list right after startup.
     /// The dataset is large enough to try out filtering (e.g. via the MCP tool <c>list_todos</c>):
-    /// several users including the shared owner <c>team</c>, open and completed tasks for each of them,
+    /// several users including the shared owner <c>team</c>, open and closed tasks for each of them,
     /// all priorities, and tasks with and without a due date (including an overdue one).
     /// </summary>
     private void Seed(ConcurrentDictionary<Guid, TodoItem> target)

@@ -9,11 +9,18 @@ namespace UAI.ZeroVP.Data.InMemory;
 /// <para>
 /// Startup: <see cref="StartAsync"/> runs before the web server accepts requests and calls
 /// <see cref="InMemoryTodoRepository.InitializeAsync"/>, which checks that the storage directory
-/// is writable and loads (or seeds) the tasks. A failure stops the application right away.
+/// is writable and loads (or seeds) the tasks.
 /// </para>
 /// <para>
 /// Shutdown: every change is already written through, so <see cref="StopAsync"/> only writes
 /// tasks that could not be saved while running (see <see cref="InMemoryTodoRepository.SaveToFileAsync"/>).
+/// </para>
+/// <para>
+/// Error policy: a failure in <see cref="StartAsync"/> is intentionally not caught (fail-fast).
+/// Without a writable directory and a valid storage file the application must not start, and the
+/// original exception (<see cref="UnauthorizedAccessException"/>, <see cref="IOException"/>,
+/// <see cref="JsonException"/>) tells the administrator what to fix. A failure in <see cref="StopAsync"/>
+/// is only logged, so the rest of the shutdown can still finish.
 /// </para>
 /// </summary>
 public sealed class TodoStorageHostedService : IHostedService

@@ -94,7 +94,9 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// and the file is never overwritten. Calling it again does nothing.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <exception cref="InvalidOperationException">The storage directory is not writable.</exception>
+    /// <exception cref="UnauthorizedAccessException">The storage directory is not writable (missing permissions).</exception>
+    /// <exception cref="IOException">The storage directory cannot be created or a file cannot be created in it.</exception>
+    /// <exception cref="InvalidOperationException">The storage file path has no directory.</exception>
     /// <exception cref="JsonException">The existing storage file is corrupted or contains invalid task data.</exception>
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
@@ -518,7 +520,9 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// <summary>
     /// Checks once at startup that the storage directory exists (creating it if needed) and that
     /// a file can be created in it, so a wrong volume permission stops the application immediately
-    /// instead of failing the first request that changes a task.
+    /// instead of failing the first request that changes a task. The original
+    /// <see cref="UnauthorizedAccessException"/> or <see cref="IOException"/> is not caught or wrapped:
+    /// it stops the startup as it is, so the administrator sees the real cause.
     /// </summary>
     private static void EnsureStorageDirectoryIsWritable(string storageFilePath)
     {
@@ -526,16 +530,9 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
             ?? throw new InvalidOperationException($"Storage file path '{storageFilePath}' has no directory.");
 
         var probePath = Path.Combine(directory, $".write-check-{Guid.NewGuid():N}.tmp");
-        try
-        {
-            Directory.CreateDirectory(directory);
+        Directory.CreateDirectory(directory);
 
-            using var probe = new FileStream(probePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
-        }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
-        {
-            throw new InvalidOperationException($"Storage directory '{directory}' is not writable.", ex);
-        }
+        using var probe = new FileStream(probePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
     }
 
     /// <summary>

@@ -40,18 +40,18 @@ src/
 │  ├─ Responses/                    výstupní DTO (TodoItemDto, InstanceInfoDto)
 │  └─ Enums/                        výčet TodoPriority
 ├─ UAI.ZeroVP.Data/                 entita, ITodoRepository, paměťové úložiště + JSON perzistence
-│  ├─ Abstractions/                 ITodoRepository, výčet TodoStatusFilter
-│  ├─ Entities/                     record TodoItem, rozšiřující metoda Clone()
+│  ├─ Abstractions/                 ITodoRepository, výčet TodoStatus
+│  ├─ Entities/                     neměnný record TodoItem
 │  ├─ InMemory/                     InMemoryTodoRepository, InMemoryTodoOptions, TodoStorageHostedService
 │  └─ DependencyInjection/          registrace AddInMemoryTodoData
 └─ UAI.ZeroVP.API/                  Program.cs (služby, pipeline, Serilog)
    ├─ Controllers/                  TodosController, InfoController
-   ├─ Mapping/                      TodoMapper, převod ?isCompleted na TodoStatusFilter
+   ├─ Mapping/                      TodoMapper, převod ?isCompleted na TodoStatus?
    ├─ Mcp/                          read-only MCP nástroje TodoMcpTools
    ├─ Middleware/                   ResponseTimeMiddleware
    └─ Runtime/                      ApplicationRuntimeInfo (verze API, čas startu)
 tests/
-├─ UAI.ZeroVP.UnitTests/            xUnit + Moq – unit a integrační testy (247 testů)
+├─ UAI.ZeroVP.UnitTests/            xUnit + Moq – unit a integrační testy (254 testů)
 │  ├─ Controllers/                  testy kontrolerů
 │  ├─ Data/                         repozitář a JSON perzistence
 │  ├─ Mapping/                      TodoMapper, validace DTO, úkoly uživatele
@@ -115,8 +115,8 @@ umí **trvale ukládat do JSON souboru**, takže úkoly přežijí restart aplik
   * Platný soubor → načtou se z něj uložené úkoly. Ukázková data se nepřidávají.
   * Soubor chybí → začíná se načisto, vloží se 18 ukázkových úkolů (pokud `SeedSampleData: true`)
     a hned se zapíše výchozí soubor.
-  * Poškozený soubor (neplatný JSON) → aplikace nespadne. Chybu zapíše do logu, začne s výchozími daty
-    a poškozený soubor jimi přepíše.
+  * Poškozený nebo neplatný soubor (neplatný JSON, prázdné `Id`/`UserId`, duplicitní `Id`) → aplikace
+    při startu spadne na výjimce `JsonException` (Fail-Fast) a poškozený soubor nepřepíše.
 * **Okamžitý zápis (write-through):** každá změna (`POST`, `PUT`, `DELETE`, `complete`, `repeat`) se zapíše
   do souboru ještě před odpovědí. Nejdřív se zapíše dočasný soubor `todos.json.tmp` a ten pak nahradí
   původní, takže soubor nikdy nezůstane rozepsaný. Data se tak neztratí ani při tvrdém ukončení procesu
@@ -217,7 +217,7 @@ Připravené požadavky k odzkoušení jsou v souboru [`src/UAI.ZeroVP.API/UAI.Z
 
 Každý úkol musí mít vlastníka `userId` (např. uživatelské jméno nebo e-mail):
 * **DTO a validace:** pole `userId` je povinné v `TodoItemDto`, `CreateTodoItemRequest`, `RepeatTodoItemRequest` a `UpdateTodoItemRequest` (`[Required]`, `1–200` znaků přes `[StringLength(200, MinimumLength = 1)]`). Chybějící nebo prázdné `userId` vrátí `400 ValidationProblemDetails`.
-* **Normalizace a zpětná kompatibilita:** okrajové mezery se při mapování ořežou (`Trim()`). Pokud se načte starší soubor `todos.json` se záznamy bez `userId`, aplikace je zaloguje jako varování, přiřadí jim výchozího vlastníka `"team"` a doplněný soubor hned jednou zapíše zpět, takže se varování při dalších čteních neopakuje.
+* **Normalizace a fail-fast načítání:** okrajové mezery se při mapování ořežou (`Trim()`). Každý záznam v `todos.json` musí mít neprázdné `userId` – při načtení neúplného nebo poškozeného souboru aplikace vyhodí `JsonException` (Fail-Fast) a soubor neupravuje.
 * **Filtrování:** `GET /api/todos?userId=jan.novak` vrátí jen úkoly daného uživatele. Filtr jde kombinovat s `?isCompleted=false`. Bez `userId` (nebo s prázdným) se vrátí úkoly všech uživatelů.
 
 ### Termín splnění (`dueAtUtc`)
@@ -320,7 +320,7 @@ nastavení VS Code/GitHub Copilot a Antigravity a poznámka ke škálování.
 
 ### Unit a integrační testy
 
-Projekt `tests/UAI.ZeroVP.UnitTests` (xUnit, Moq) obsahuje **247 testů**: repozitář, JSON perzistenci,
+Projekt `tests/UAI.ZeroVP.UnitTests` (xUnit, Moq) obsahuje **254 testů**: repozitář, JSON perzistenci,
 mapování, kontrolery, middleware, MCP nástroje a integrační testy endpointu `/mcp`.
 
 ```bash
@@ -367,7 +367,7 @@ a `fix/**` a u každého pull requestu do `main`. Na `ubuntu-latest` s .NET `10.
 1. `dotnet restore` s cachováním NuGet balíčků,
 2. **bezpečnostní kontrolu** zranitelných balíčků (`dotnet list ... package --vulnerable --include-transitive`); nalezená zranitelnost shodí běh,
 3. `dotnet build` v Release,
-4. `dotnet test` v Release – všech 247 testů.
+4. `dotnet test` v Release – všech 254 testů.
 
 Novější push do stejné větve zruší starší, ještě běžící běh.
 

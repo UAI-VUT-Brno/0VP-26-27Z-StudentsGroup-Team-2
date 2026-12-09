@@ -24,6 +24,12 @@ public sealed class TodoMcpToolsTests
         _tools = new TodoMcpTools(_repository.Object);
     }
 
+    [Fact]
+    public void Constructor_NullRepository_ThrowsArgumentNullException()
+    {
+        Assert.Equal("repository", Assert.Throws<ArgumentNullException>(() => new TodoMcpTools(null!)).ParamName);
+    }
+
     private static TodoItem CreateEntity(string title, bool isCompleted = false, string userId = "team") => new()
     {
         Id = Guid.NewGuid(),
@@ -55,9 +61,9 @@ public sealed class TodoMcpToolsTests
     }
 
     [Theory]
-    [InlineData(true, TodoStatusFilter.Completed)]
-    [InlineData(false, TodoStatusFilter.Open)]
-    public async Task ListTodos_FilteredByIsCompleted_PassesStatusFilterToRepository(bool isCompleted, TodoStatusFilter expectedStatus)
+    [InlineData(true, TodoStatus.Closed)]
+    [InlineData(false, TodoStatus.Open)]
+    public async Task ListTodos_FilteredByIsCompleted_PassesStatusFilterToRepository(bool isCompleted, TodoStatus expectedStatus)
     {
         var items = new[] { CreateEntity("Task", isCompleted) };
         _repository
@@ -79,7 +85,7 @@ public sealed class TodoMcpToolsTests
     {
         var items = new[] { CreateEntity("Alice's task", userId: "alice") };
         _repository
-            .Setup(r => r.GetByUserIdAsync("alice", TodoStatusFilter.All, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetByUserIdAsync("alice", null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(items);
 
         var result = await _tools.ListTodos(userId: userId);
@@ -93,7 +99,7 @@ public sealed class TodoMcpToolsTests
     public async Task ListTodos_EmptyRepository_ReturnsEmptyList()
     {
         _repository
-            .Setup(r => r.GetByUserIdAsync("bob", TodoStatusFilter.Open, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetByUserIdAsync("bob", TodoStatus.Open, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<TodoItem>());
 
         var result = await _tools.ListTodos(isCompleted: false, userId: "bob");
@@ -107,9 +113,11 @@ public sealed class TodoMcpToolsTests
     [Fact]
     public async Task GetTodo_ExistingId_ReturnsMappedItem()
     {
-        var entity = CreateEntity("Found", isCompleted: true, userId: "alice");
-        entity.Description = "Details";
-        entity.Priority = TodoPriority.High;
+        var entity = CreateEntity("Found", isCompleted: true, userId: "alice") with
+        {
+            Description = "Details",
+            Priority = TodoPriority.High
+        };
         _repository
             .Setup(r => r.GetByIdAsync(entity.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(entity);

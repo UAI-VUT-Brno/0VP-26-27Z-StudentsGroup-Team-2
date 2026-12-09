@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.Hosting;
+﻿using System.Text.Json;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace UAI.ZeroVP.Data.InMemory;
@@ -43,7 +44,7 @@ public sealed class TodoStorageHostedService : IHostedService
         {
             await _repository.SaveToFileAsync(cancellationToken);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException or OperationCanceledException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException or OperationCanceledException or JsonException)
         {
             // The rest of the shutdown must go on; the error is only logged.
             _logger.LogError(ex, "Saving the tasks on shutdown failed.");

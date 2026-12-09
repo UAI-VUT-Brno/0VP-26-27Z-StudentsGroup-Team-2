@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.Hosting;
+﻿using System.Text.Json;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -83,5 +84,44 @@ public sealed class TodoStorageHostedServiceTests : IDisposable
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Never());
+    }
+
+    [Fact]
+    public async Task StopAsync_WhenStorageFileIsCorrupted_LogsJsonExceptionAndDoesNotOverwriteFile()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "UAI.ZeroVP.Tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var filePath = Path.Combine(directory, "todos.json");
+            using var fileRepository = new InMemoryTodoRepository(
+                new InMemoryTodoOptions { SeedSampleData = true, StorageFilePath = filePath },
+                TimeProvider.System,
+                NullLogger<InMemoryTodoRepository>.Instance);
+            var logger = new Mock<ILogger<TodoStorageHostedService>>();
+            var service = new TodoStorageHostedService(fileRepository, logger.Object);
+
+            await service.StartAsync(CancellationToken.None);
+            const string corrupted = "{ corrupted json";
+            File.WriteAllText(filePath, corrupted);
+
+            await service.StopAsync(CancellationToken.None);
+
+            Assert.Equal(corrupted, File.ReadAllText(filePath));
+            logger.Verify(
+                l => l.Log(
+                    LogLevel.Error,
+                    It.IsAny<EventId>(),
+                    It.IsAny<It.IsAnyType>(),
+                    It.IsAny<JsonException>(),
+                    It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+                Times.Once());
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
     }
 }

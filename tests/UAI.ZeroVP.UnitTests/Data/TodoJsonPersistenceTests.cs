@@ -180,96 +180,96 @@ public sealed class TodoJsonPersistenceTests : IDisposable
     [InlineData("[{\"title\": \"missing required id and createdAtUtc\"}]")]
     [InlineData("null")]
     [InlineData("[null]")]
-    public async Task InitializeAsync_CorruptedFile_LogsError_AndReplacesItWithValidFile(string content)
+    public async Task InitializeAsync_CorruptedOrInvalidFile_ThrowsJsonException_AndLeavesFileUntouched(string content)
     {
         WriteStorageFile(content);
 
-        var repository = await CreateInitializedRepositoryAsync();
+        var repository = CreateRepository(seedSampleData: true);
 
-        Assert.Equal(0, await repository.CountAsync());
-        Assert.Equal(0, CountTasksInFile());
-        VerifyLogged(LogLevel.Error, Times.Once());
+        await Assert.ThrowsAsync<JsonException>(() => repository.InitializeAsync());
+        Assert.Equal(content, File.ReadAllText(StorageFilePath));
+        await Assert.ThrowsAsync<JsonException>(async () => await repository.CountAsync());
+    }
+
+    [Theory]
+    [InlineData("""[{"id":"11111111-1111-1111-1111-111111111111","title":"No userId","priority":"Normal","isCompleted":false,"createdAtUtc":"2026-10-20T08:00:00Z"}]""")]
+    [InlineData("""[{"id":"11111111-1111-1111-1111-111111111111","title":"Null userId","priority":"Normal","isCompleted":false,"createdAtUtc":"2026-10-20T08:00:00Z","userId":null}]""")]
+    [InlineData("""[{"id":"11111111-1111-1111-1111-111111111111","title":"Blank userId","priority":"Normal","isCompleted":false,"createdAtUtc":"2026-10-20T08:00:00Z","userId":"   "}]""")]
+    public async Task InitializeAsync_FileWithMissingNullOrBlankUserId_ThrowsJsonException_AndLeavesFileUntouched(string content)
+    {
+        WriteStorageFile(content);
+
+        var repository = CreateRepository(seedSampleData: true);
+
+        await Assert.ThrowsAsync<JsonException>(() => repository.InitializeAsync());
+        Assert.Equal(content, File.ReadAllText(StorageFilePath));
     }
 
     [Fact]
-    public async Task InitializeAsync_LegacyItemsWithoutUserId_AssignsTeamOwnerAndLogsWarning()
+    public async Task InitializeAsync_FileWithBlankTitle_ThrowsJsonException_AndLeavesFileUntouched()
     {
-        var missingUserId = Guid.NewGuid();
-        var nullUserId = Guid.NewGuid();
-        var blankUserId = Guid.NewGuid();
-        var existingUserId = Guid.NewGuid();
+        const string content = """[{"id":"11111111-1111-1111-1111-111111111111","title":"   ","priority":"Normal","isCompleted":false,"createdAtUtc":"2026-10-20T08:00:00Z","userId":"alice"}]""";
+        WriteStorageFile(content);
 
-        WriteStorageFile($$"""
+        var repository = CreateRepository(seedSampleData: true);
+
+        await Assert.ThrowsAsync<JsonException>(() => repository.InitializeAsync());
+        Assert.Equal(content, File.ReadAllText(StorageFilePath));
+    }
+
+    [Fact]
+    public async Task InitializeAsync_FileWithEmptyGuid_ThrowsJsonException_AndLeavesFileUntouched()
+    {
+        const string content = """
             [
               {
-                "id": "{{missingUserId}}",
-                "title": "Legacy without userId",
+                "id": "00000000-0000-0000-0000-000000000000",
+                "title": "Empty ID task",
                 "priority": "Normal",
                 "isCompleted": false,
-                "createdAtUtc": "2026-10-20T08:00:00Z"
-              },
-              {
-                "id": "{{nullUserId}}",
-                "title": "Legacy with null userId",
-                "priority": "High",
-                "isCompleted": true,
-                "createdAtUtc": "2026-10-20T09:00:00Z",
-                "completedAtUtc": "2026-10-20T10:00:00Z",
-                "userId": null
-              },
-              {
-                "id": "{{blankUserId}}",
-                "title": "Legacy with blank userId",
-                "priority": "Low",
-                "isCompleted": false,
-                "createdAtUtc": "2026-10-20T11:00:00Z",
-                "userId": "   "
-              },
-              {
-                "id": "{{existingUserId}}",
-                "title": "Owned task",
-                "priority": "Normal",
-                "isCompleted": false,
-                "createdAtUtc": "2026-10-20T12:00:00Z",
+                "createdAtUtc": "2026-10-20T08:00:00Z",
                 "userId": "alice"
               }
             ]
-            """);
+            """;
+        WriteStorageFile(content);
 
-        var repository = await CreateInitializedRepositoryAsync();
+        var repository = CreateRepository();
 
-        Assert.Equal(4, await repository.CountAsync());
-
-        var teamTasks = await repository.GetByUserIdAsync("team", TodoStatusFilter.All);
-        Assert.Equal(3, teamTasks.Count);
-        Assert.Contains(teamTasks, t => t.Id == missingUserId && t.UserId == "team");
-        Assert.Contains(teamTasks, t => t.Id == nullUserId && t.UserId == "team");
-        Assert.Contains(teamTasks, t => t.Id == blankUserId && t.UserId == "team");
-
-        var aliceTask = await repository.GetByIdAsync(existingUserId);
-        Assert.NotNull(aliceTask);
-        Assert.Equal("alice", aliceTask.UserId);
-
-        // Migration is persisted back on startup, so subsequent reads log no additional warnings.
-        VerifyLogged(LogLevel.Error, Times.Never());
-        VerifyLogged(LogLevel.Warning, Times.Exactly(3));
-
-        using var document = JsonDocument.Parse(File.ReadAllText(StorageFilePath));
-        var persisted = document.RootElement.EnumerateArray().ToList();
-        Assert.Equal(4, persisted.Count);
-        Assert.Equal(3, persisted.Count(e => e.GetProperty("userId").GetString() == "team"));
-        Assert.Single(persisted, e => e.GetProperty("userId").GetString() == "alice");
+        await Assert.ThrowsAsync<JsonException>(() => repository.InitializeAsync());
+        Assert.Equal(content, File.ReadAllText(StorageFilePath));
     }
 
     [Fact]
-    public async Task InitializeAsync_CorruptedFile_SeedsSampleDataWhenEnabled()
+    public async Task InitializeAsync_FileWithDuplicateGuid_ThrowsJsonException_AndLeavesFileUntouched()
     {
-        WriteStorageFile("{ this is not json");
+        var duplicateId = Guid.NewGuid();
+        var content = $$"""
+            [
+              {
+                "id": "{{duplicateId}}",
+                "title": "First task",
+                "priority": "Normal",
+                "isCompleted": false,
+                "createdAtUtc": "2026-10-20T08:00:00Z",
+                "userId": "alice"
+              },
+              {
+                "id": "{{duplicateId}}",
+                "title": "Duplicate ID task",
+                "priority": "High",
+                "isCompleted": false,
+                "createdAtUtc": "2026-10-20T09:00:00Z",
+                "userId": "bob"
+              }
+            ]
+            """;
+        WriteStorageFile(content);
 
-        var repository = await CreateInitializedRepositoryAsync(seedSampleData: true);
+        var repository = CreateRepository();
 
-        Assert.Equal(SeededItemCount, await repository.CountAsync());
-        Assert.Equal(SeededItemCount, CountTasksInFile());
+        await Assert.ThrowsAsync<JsonException>(() => repository.InitializeAsync());
+        Assert.Equal(content, File.ReadAllText(StorageFilePath));
     }
 
     [Fact]
@@ -346,8 +346,7 @@ public sealed class TodoJsonPersistenceTests : IDisposable
     {
         var first = await CreateInitializedRepositoryAsync(seedSampleData: true);
         var all = await first.GetAllAsync();
-        var changed = all[0];
-        changed.Title = "Changed title";
+        var changed = all[0] with { Title = "Changed title" };
 
         await first.UpdateAsync(changed);
         await first.DeleteAsync(all[1].Id);
@@ -401,8 +400,7 @@ public sealed class TodoJsonPersistenceTests : IDisposable
         await first.AddAsync(added);
         Assert.Equal(added.Title, (await second.GetByIdAsync(added.Id))!.Title);
 
-        var changed = (await second.GetByIdAsync(added.Id))!;
-        changed.Title = "Changed by the second instance";
+        var changed = (await second.GetByIdAsync(added.Id))! with { Title = "Changed by the second instance" };
         await second.UpdateAsync(changed);
         Assert.Equal(changed.Title, (await first.GetByIdAsync(added.Id))!.Title);
 
@@ -571,6 +569,18 @@ public sealed class TodoJsonPersistenceTests : IDisposable
         using var host = BuildHost(storageFilePath: Path.Combine(blocker, "todos.json"));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartAsync());
+    }
+
+    [Fact]
+    public async Task Host_CorruptedStorageFile_FailsToStart()
+    {
+        const string corrupted = "{ this is not json";
+        WriteStorageFile(corrupted);
+
+        using var host = BuildHost(seedSampleData: true);
+
+        await Assert.ThrowsAsync<JsonException>(() => host.StartAsync());
+        Assert.Equal(corrupted, File.ReadAllText(StorageFilePath));
     }
 
     [Fact]

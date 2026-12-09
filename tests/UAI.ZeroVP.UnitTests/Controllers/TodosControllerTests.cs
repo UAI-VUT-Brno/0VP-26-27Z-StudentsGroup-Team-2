@@ -118,9 +118,9 @@ public sealed class TodosControllerTests
     }
 
     [Theory]
-    [InlineData(true, TodoStatusFilter.Completed)]
-    [InlineData(false, TodoStatusFilter.Open)]
-    public async Task GetAll_WithIsCompleted_ReturnsOkWithMappedItems_AndPassesStatusFilter(bool isCompleted, TodoStatusFilter expectedStatus)
+    [InlineData(true, TodoStatus.Closed)]
+    [InlineData(false, TodoStatus.Open)]
+    public async Task GetAll_WithIsCompleted_ReturnsOkWithMappedItems_AndPassesStatusFilter(bool isCompleted, TodoStatus expectedStatus)
     {
         var items = new[] { CreateEntity("První"), CreateEntity("Druhý") };
         _repository
@@ -134,6 +134,23 @@ public sealed class TodosControllerTests
         var dtos = Assert.IsAssignableFrom<IReadOnlyList<TodoItemDto>>(ok.Value);
         Assert.Equal(items.Select(i => i.Id), dtos.Select(d => d.Id));
         Assert.Equal(["První", "Druhý"], dtos.Select(d => d.Title));
+        _repository.VerifyAll();
+    }
+
+    [Fact]
+    public async Task GetAll_WithUserIdOnly_PassesNullStatusToGetByUserIdAsync()
+    {
+        var items = new[] { CreateEntity("Uživatelský") };
+        _repository
+            .Setup(r => r.GetByUserIdAsync("alice", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(items);
+
+        var result = await _controller.GetAll(null, " alice ", CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        Assert.Equal(StatusCodes.Status200OK, ok.StatusCode);
+        var dtos = Assert.IsAssignableFrom<IReadOnlyList<TodoItemDto>>(ok.Value);
+        Assert.Single(dtos);
         _repository.VerifyAll();
     }
 
@@ -269,11 +286,15 @@ public sealed class TodosControllerTests
     public async Task Update_ExistingId_ReturnsOkWithUpdatedDto()
     {
         var entity = CreateEntity("Původní");
+        TodoItem? updatedEntity = null;
         _repository
             .Setup(r => r.GetByIdAsync(entity.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(entity);
         _repository
-            .Setup(r => r.UpdateAsync(entity, It.IsAny<CancellationToken>()))
+            .Setup(r => r.UpdateAsync(
+                It.Is<TodoItem>(i => i.Id == entity.Id && i.Title == "Upraveno" && i.Description == "Nový popis" && i.Priority == TodoPriority.Low && i.IsCompleted),
+                It.IsAny<CancellationToken>()))
+            .Callback<TodoItem, CancellationToken>((item, _) => updatedEntity = item)
             .ReturnsAsync(true);
         var request = new UpdateTodoItemRequest
         {
@@ -295,7 +316,8 @@ public sealed class TodosControllerTests
         Assert.Equal(TodoPriority.Low, dto.Priority);
         Assert.True(dto.IsCompleted);
         Assert.Equal(Now, dto.CompletedAtUtc);
-        Assert.Equal(Now, entity.UpdatedAtUtc);
+        Assert.NotNull(updatedEntity);
+        Assert.Equal(Now, updatedEntity.UpdatedAtUtc);
         _repository.VerifyAll();
     }
 
@@ -321,7 +343,7 @@ public sealed class TodosControllerTests
             .Setup(r => r.GetByIdAsync(entity.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(entity);
         _repository
-            .Setup(r => r.UpdateAsync(entity, It.IsAny<CancellationToken>()))
+            .Setup(r => r.UpdateAsync(It.Is<TodoItem>(i => i.Id == entity.Id && i.Title == "X"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
 
         var result = await _controller.Update(entity.Id, new UpdateTodoItemRequest { Title = "X", UserId = "jan.novak" }, CancellationToken.None);
@@ -360,7 +382,9 @@ public sealed class TodosControllerTests
             .Setup(r => r.GetByIdAsync(entity.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(entity);
         _repository
-            .Setup(r => r.UpdateAsync(entity, It.IsAny<CancellationToken>()))
+            .Setup(r => r.UpdateAsync(
+                It.Is<TodoItem>(i => i.Id == entity.Id && i.IsCompleted && i.CompletedAtUtc == CreatedAt && i.UpdatedAtUtc == Now),
+                It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
         var result = await _controller.Complete(entity.Id, CancellationToken.None);
@@ -392,7 +416,7 @@ public sealed class TodosControllerTests
             .Setup(r => r.GetByIdAsync(entity.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(entity);
         _repository
-            .Setup(r => r.UpdateAsync(entity, It.IsAny<CancellationToken>()))
+            .Setup(r => r.UpdateAsync(It.Is<TodoItem>(i => i.Id == entity.Id && i.IsCompleted), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
 
         var result = await _controller.Complete(entity.Id, CancellationToken.None);

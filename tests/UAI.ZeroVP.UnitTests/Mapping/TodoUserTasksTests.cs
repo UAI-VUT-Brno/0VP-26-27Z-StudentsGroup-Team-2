@@ -80,15 +80,15 @@ public sealed class TodoUserTasksTests
     {
         var entity = CreateItem(userId: "puvodni");
 
-        new UpdateTodoItemRequest { Title = "Úkol", UserId = input }.ApplyTo(entity, Now);
+        var updated = new UpdateTodoItemRequest { Title = "Úkol", UserId = input }.ApplyTo(entity, Now);
 
-        Assert.Equal(expected, entity.UserId);
+        Assert.Equal(expected, updated.UserId);
     }
 
     [Fact]
-    public void Clone_CopiesUserId()
+    public void WithExpression_PreservesUserId()
     {
-        Assert.Equal("jan.novak", CreateItem(userId: "jan.novak").Clone().UserId);
+        Assert.Equal("jan.novak", (CreateItem(userId: "jan.novak") with { }).UserId);
     }
 
     [Fact]
@@ -184,16 +184,16 @@ public sealed class TodoUserTasksTests
     {
         var repository = await CreateRepositoryAsync();
 
-        var items = await repository.GetByUserIdAsync(userId, TodoStatusFilter.All);
+        var items = await repository.GetByUserIdAsync(userId, status: null);
 
         Assert.Equal(expectedCount, items.Count);
         Assert.All(items, i => Assert.Equal(userId, i.UserId));
     }
 
     [Theory]
-    [InlineData(TodoStatusFilter.Completed, true)]
-    [InlineData(TodoStatusFilter.Open, false)]
-    public async Task GetByUserIdAsync_CombinesUserIdAndStatusFilter(TodoStatusFilter status, bool expectedIsCompleted)
+    [InlineData(TodoStatus.Closed, true)]
+    [InlineData(TodoStatus.Open, false)]
+    public async Task GetByUserIdAsync_CombinesUserIdAndStatusFilter(TodoStatus status, bool expectedIsCompleted)
     {
         var repository = await CreateRepositoryAsync();
 
@@ -212,7 +212,7 @@ public sealed class TodoUserTasksTests
         var items = new[] { CreateItem("alice"), CreateItem("alice") };
         var repository = new Mock<ITodoRepository>(MockBehavior.Strict);
         repository
-            .Setup(r => r.GetByUserIdAsync("alice", TodoStatusFilter.Open, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetByUserIdAsync("alice", TodoStatus.Open, It.IsAny<CancellationToken>()))
             .ReturnsAsync(items);
         var controller = new TodosController(repository.Object, TimeProvider.System, NullLogger<TodosController>.Instance);
 

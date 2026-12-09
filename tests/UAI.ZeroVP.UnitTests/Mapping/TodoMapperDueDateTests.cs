@@ -69,9 +69,9 @@ public sealed class TodoMapperDueDateTests
         var entity = CreateEntity(dueAtUtc: Now.AddDays(1));
         var request = new UpdateTodoItemRequest { Title = "Úkol", DueAtUtc = DueUtc, UserId = "jan.novak" };
 
-        request.ApplyTo(entity, Now);
+        var updated = request.ApplyTo(entity, Now);
 
-        Assert.Equal(DueUtc, entity.DueAtUtc);
+        Assert.Equal(DueUtc, updated.DueAtUtc);
     }
 
     [Fact]
@@ -80,9 +80,9 @@ public sealed class TodoMapperDueDateTests
         var entity = CreateEntity(dueAtUtc: null);
         var request = new UpdateTodoItemRequest { Title = "Úkol", DueAtUtc = DuePrague, UserId = "jan.novak" };
 
-        request.ApplyTo(entity, Now);
+        var updated = request.ApplyTo(entity, Now);
 
-        var due = Assert.NotNull(entity.DueAtUtc);
+        var due = Assert.NotNull(updated.DueAtUtc);
         Assert.Equal(TimeSpan.Zero, due.Offset);
         Assert.Equal(DueUtc.UtcDateTime, due.UtcDateTime);
     }
@@ -93,9 +93,9 @@ public sealed class TodoMapperDueDateTests
         var entity = CreateEntity(dueAtUtc: DueUtc);
         var request = new UpdateTodoItemRequest { Title = "Úkol", DueAtUtc = null, UserId = "jan.novak" };
 
-        request.ApplyTo(entity, Now);
+        var updated = request.ApplyTo(entity, Now);
 
-        Assert.Null(entity.DueAtUtc);
+        Assert.Null(updated.DueAtUtc);
     }
 
     [Theory]
@@ -107,9 +107,9 @@ public sealed class TodoMapperDueDateTests
         var request = JsonSerializer.Deserialize<UpdateTodoItemRequest>(json, JsonSerializerOptions.Web);
         Assert.NotNull(request);
 
-        request.ApplyTo(entity, Now);
+        var updated = request.ApplyTo(entity, Now);
 
-        Assert.Null(entity.DueAtUtc);
+        Assert.Null(updated.DueAtUtc);
     }
 
     // --- Validation -------------------------------------------------------------

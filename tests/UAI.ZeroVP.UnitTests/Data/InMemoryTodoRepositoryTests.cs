@@ -111,18 +111,18 @@ public sealed class InMemoryTodoRepositoryTests
         // of list_todos (isCompleted + userId) returns a non-empty subset.
         foreach (var userId in new[] { "team", "alice", "bob", "charlie" })
         {
-            var all = await repository.GetByUserIdAsync(userId, TodoStatusFilter.All);
-            var open = await repository.GetByUserIdAsync(userId, TodoStatusFilter.Open);
-            var completed = await repository.GetByUserIdAsync(userId, TodoStatusFilter.Completed);
+            var all = await repository.GetByUserIdAsync(userId, status: null);
+            var open = await repository.GetByUserIdAsync(userId, TodoStatus.Open);
+            var closed = await repository.GetByUserIdAsync(userId, TodoStatus.Closed);
 
             Assert.NotEmpty(open);
-            Assert.NotEmpty(completed);
-            Assert.Equal(all.Count, open.Count + completed.Count);
+            Assert.NotEmpty(closed);
+            Assert.Equal(all.Count, open.Count + closed.Count);
             Assert.All(all, item => Assert.Equal(userId, item.UserId));
         }
 
-        Assert.NotEmpty(await repository.GetByStatusAsync(TodoStatusFilter.Completed));
-        Assert.NotEmpty(await repository.GetByStatusAsync(TodoStatusFilter.Open));
+        Assert.NotEmpty(await repository.GetByStatusAsync(TodoStatus.Closed));
+        Assert.NotEmpty(await repository.GetByStatusAsync(TodoStatus.Open));
     }
 
     [Fact]
@@ -186,7 +186,7 @@ public sealed class InMemoryTodoRepositoryTests
         var item = CreateItem();
         await repository.AddAsync(item);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await repository.AddAsync(item.Clone()));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await repository.AddAsync(item with { Title = "Duplicitní" }));
         Assert.Equal(1, await repository.CountAsync());
     }
 
@@ -206,46 +206,40 @@ public sealed class InMemoryTodoRepositoryTests
         Assert.Null(await repository.GetByIdAsync(Guid.NewGuid()));
     }
 
-    // --- Izolace uloženého stavu (Clone) -----------------------------------------
+    // --- Validace Guid a neměnnost uložených záznamů ---------------------------
 
     [Fact]
-    public async Task GetByIdAsync_ReturnsCopy_ChangesDoNotAffectStoredItem()
+    public async Task AddAsync_WithEmptyGuid_ThrowsArgumentException()
     {
         var repository = CreateEmptyRepository();
-        var item = CreateItem(title: "Původní");
-        await repository.AddAsync(item);
+        var item = CreateItem() with { Id = Guid.Empty };
 
-        var loaded = await repository.GetByIdAsync(item.Id);
-        loaded!.Title = "Změněno mimo repozitář";
-
-        var reloaded = await repository.GetByIdAsync(item.Id);
-        Assert.Equal("Původní", reloaded!.Title);
+        await Assert.ThrowsAsync<ArgumentException>(async () => await repository.AddAsync(item));
+        Assert.Equal(0, await repository.CountAsync());
     }
 
     [Fact]
-    public async Task AddAsync_StoresCopy_LaterChangesOfOriginalAreIgnored()
+    public async Task UpdateAsync_WithEmptyGuid_ThrowsArgumentException()
     {
         var repository = CreateEmptyRepository();
-        var item = CreateItem(title: "Původní");
+        var item = CreateItem() with { Id = Guid.Empty };
 
-        await repository.AddAsync(item);
-        item.Title = "Změněno po uložení";
-
-        var loaded = await repository.GetByIdAsync(item.Id);
-        Assert.Equal("Původní", loaded!.Title);
+        await Assert.ThrowsAsync<ArgumentException>(async () => await repository.UpdateAsync(item));
     }
 
     [Fact]
-    public async Task GetAllAsync_ReturnsCopies_ChangesDoNotAffectStoredItems()
+    public async Task UpdateAsync_WithUpdatedRecord_PersistsNewStateWithoutMutatingPreviousSnapshot()
     {
         var repository = CreateEmptyRepository();
-        var item = CreateItem(title: "Původní");
-        await repository.AddAsync(item);
+        var original = CreateItem(title: "Původní");
+        await repository.AddAsync(original);
 
-        var all = await repository.GetAllAsync();
-        all[0].Title = "Změněno";
+        var updated = original with { Title = "Změněno" };
+        Assert.True(await repository.UpdateAsync(updated));
 
-        Assert.Equal("Původní", (await repository.GetByIdAsync(item.Id))!.Title);
+        var reloaded = await repository.GetByIdAsync(original.Id);
+        Assert.Equal("Původní", original.Title);
+        Assert.Equal("Změněno", reloaded!.Title);
     }
 
     // --- Filtrování a řazení ------------------------------------------------------
@@ -262,10 +256,9 @@ public sealed class InMemoryTodoRepositoryTests
     }
 
     [Theory]
-    [InlineData(TodoStatusFilter.All, 3)]
-    [InlineData(TodoStatusFilter.Completed, 1)]
-    [InlineData(TodoStatusFilter.Open, 2)]
-    public async Task GetByStatusAsync_FiltersByCompletionState(TodoStatusFilter status, int expectedCount)
+    [InlineData(TodoStatus.Closed, 1)]
+    [InlineData(TodoStatus.Open, 2)]
+    public async Task GetByStatusAsync_FiltersByCompletionState(TodoStatus status, int expectedCount)
     {
         var repository = CreateEmptyRepository();
         await repository.AddAsync(CreateItem(title: "Hotový", isCompleted: true));
@@ -275,21 +268,21 @@ public sealed class InMemoryTodoRepositoryTests
         var items = await repository.GetByStatusAsync(status);
 
         Assert.Equal(expectedCount, items.Count);
-        if (status == TodoStatusFilter.Completed)
+        if (status == TodoStatus.Closed)
         {
             Assert.All(items, item => Assert.True(item.IsCompleted));
         }
-        else if (status == TodoStatusFilter.Open)
+        else if (status == TodoStatus.Open)
         {
             Assert.All(items, item => Assert.False(item.IsCompleted));
         }
     }
 
     [Theory]
-    [InlineData(TodoStatusFilter.All, new[] { "Alice hotový", "Alice otevřený" })]
-    [InlineData(TodoStatusFilter.Open, new[] { "Alice otevřený" })]
-    [InlineData(TodoStatusFilter.Completed, new[] { "Alice hotový" })]
-    public async Task GetByUserIdAsync_ReturnsOnlyTasksOfUserWithStatus(TodoStatusFilter status, string[] expectedTitles)
+    [InlineData(null, new[] { "Alice hotový", "Alice otevřený" })]
+    [InlineData(TodoStatus.Open, new[] { "Alice otevřený" })]
+    [InlineData(TodoStatus.Closed, new[] { "Alice hotový" })]
+    public async Task GetByUserIdAsync_ReturnsOnlyTasksOfUserWithStatus(TodoStatus? status, string[] expectedTitles)
     {
         var repository = CreateEmptyRepository();
         var now = DateTimeOffset.UtcNow;
@@ -308,9 +301,9 @@ public sealed class InMemoryTodoRepositoryTests
         var repository = CreateEmptyRepository();
         await repository.AddAsync(CreateItem(userId: "alice"));
 
-        Assert.Empty(await repository.GetByUserIdAsync("Alice", TodoStatusFilter.All));
-        Assert.Empty(await repository.GetByUserIdAsync("alice ", TodoStatusFilter.All));
-        Assert.Single(await repository.GetByUserIdAsync("alice", TodoStatusFilter.All));
+        Assert.Empty(await repository.GetByUserIdAsync("Alice", status: null));
+        Assert.Empty(await repository.GetByUserIdAsync("alice ", status: null));
+        Assert.Single(await repository.GetByUserIdAsync("alice", status: null));
     }
 
     [Theory]
@@ -321,7 +314,7 @@ public sealed class InMemoryTodoRepositoryTests
     {
         var repository = CreateEmptyRepository();
 
-        await Assert.ThrowsAnyAsync<ArgumentException>(async () => await repository.GetByUserIdAsync(userId!, TodoStatusFilter.All));
+        await Assert.ThrowsAnyAsync<ArgumentException>(async () => await repository.GetByUserIdAsync(userId!, status: null));
     }
 
     [Fact]
@@ -329,8 +322,8 @@ public sealed class InMemoryTodoRepositoryTests
     {
         var repository = CreateEmptyRepository();
 
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await repository.GetByStatusAsync((TodoStatusFilter)42));
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await repository.GetByUserIdAsync("alice", (TodoStatusFilter)42));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await repository.GetByStatusAsync((TodoStatus)42));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await repository.GetByUserIdAsync("alice", (TodoStatus)42));
     }
 
     [Fact]
@@ -359,9 +352,11 @@ public sealed class InMemoryTodoRepositoryTests
         var item = CreateItem(title: "Před");
         await repository.AddAsync(item);
 
-        var toUpdate = (await repository.GetByIdAsync(item.Id))!;
-        toUpdate.Title = "Po";
-        toUpdate.Priority = TodoPriority.High;
+        var toUpdate = (await repository.GetByIdAsync(item.Id))! with
+        {
+            Title = "Po",
+            Priority = TodoPriority.High
+        };
 
         Assert.True(await repository.UpdateAsync(toUpdate));
 
@@ -412,8 +407,8 @@ public sealed class InMemoryTodoRepositoryTests
         var token = cts.Token;
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await repository.GetAllAsync(token));
-        await Assert.ThrowsAsync<OperationCanceledException>(async () => await repository.GetByStatusAsync(TodoStatusFilter.Open, token));
-        await Assert.ThrowsAsync<OperationCanceledException>(async () => await repository.GetByUserIdAsync("alice", TodoStatusFilter.All, token));
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await repository.GetByStatusAsync(TodoStatus.Open, token));
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await repository.GetByUserIdAsync("alice", status: null, token));
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await repository.GetByIdAsync(Guid.NewGuid(), token));
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await repository.AddAsync(CreateItem(), token));
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await repository.AddRangeAsync([CreateItem()], token));

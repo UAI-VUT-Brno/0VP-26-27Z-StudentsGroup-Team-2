@@ -73,33 +73,52 @@ public static class TodoMapper
     }
 
     /// <summary>
-    /// Promítne data z požadavku do existující entity.
+    /// Promítne data z požadavku do existující entity a vrátí její novou instanci.
     /// Hlídá i přechod stavu dokončení, aby <c>CompletedAtUtc</c> odpovídal příznaku.
     /// </summary>
-    public static void ApplyTo(this UpdateTodoItemRequest request, TodoItem entity, DateTimeOffset nowUtc)
+    /// <param name="request">Data z těla požadavku na aktualizaci úkolu.</param>
+    /// <param name="entity">Původní neměnná entita úkolu.</param>
+    /// <param name="nowUtc">Aktuální čas v UTC.</param>
+    /// <returns>Nová instance entity s aplikovanými hodnotami.</returns>
+    public static TodoItem ApplyTo(this UpdateTodoItemRequest request, TodoItem entity, DateTimeOffset nowUtc)
     {
-        entity.Title = request.Title.Trim();
-        entity.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
-        entity.Priority = request.Priority;
-        entity.DueAtUtc = request.DueAtUtc?.ToUniversalTime();
-        entity.UserId = request.UserId.Trim();
-        entity.SetCompletionState(request.IsCompleted, nowUtc);
-        entity.UpdatedAtUtc = nowUtc;
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(entity);
+
+        return (entity with
+        {
+            Title = request.Title.Trim(),
+            Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
+            Priority = request.Priority,
+            DueAtUtc = request.DueAtUtc?.ToUniversalTime(),
+            UserId = request.UserId.Trim()
+        }).SetCompletionState(request.IsCompleted, nowUtc);
     }
 
-    /// <summary>Nastaví příznak dokončení a dopočítá čas dokončení.</summary>
-    public static void SetCompletionState(this TodoItem entity, bool isCompleted, DateTimeOffset nowUtc)
+    /// <summary>Vrátí kopii entity s novým příznakem dokončení a dopočítaným časem dokončení.</summary>
+    /// <param name="entity">Původní neměnná entita úkolu.</param>
+    /// <param name="isCompleted">Nový příznak dokončení.</param>
+    /// <param name="nowUtc">Aktuální čas v UTC.</param>
+    /// <returns>Nová instance entity se změněným stavem dokončení.</returns>
+    public static TodoItem SetCompletionState(this TodoItem entity, bool isCompleted, DateTimeOffset nowUtc)
     {
+        ArgumentNullException.ThrowIfNull(entity);
+
+        DateTimeOffset? completedAtUtc = entity.CompletedAtUtc;
         if (isCompleted && !entity.IsCompleted)
         {
-            entity.CompletedAtUtc = nowUtc;
+            completedAtUtc = nowUtc;
         }
         else if (!isCompleted)
         {
-            entity.CompletedAtUtc = null;
+            completedAtUtc = null;
         }
 
-        entity.IsCompleted = isCompleted;
-        entity.UpdatedAtUtc = nowUtc;
+        return entity with
+        {
+            IsCompleted = isCompleted,
+            CompletedAtUtc = completedAtUtc,
+            UpdatedAtUtc = nowUtc
+        };
     }
 }

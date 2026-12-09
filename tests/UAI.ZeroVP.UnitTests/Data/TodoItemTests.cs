@@ -1,11 +1,12 @@
-﻿using UAI.ZeroVP.Data.Entities;
+﻿using System.Runtime.CompilerServices;
+using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.DTO.Enums;
 
 namespace UAI.ZeroVP.UnitTests.Data;
 
 /// <summary>
-/// Tests for the <see cref="TodoItem"/> record: value equality, copying through
-/// <see cref="TodoItemExtensions.Clone(TodoItem)"/> and <see cref="ICloneable"/>,
+/// Tests for the immutable <see cref="TodoItem"/> record: value equality,
+/// <c>with</c>-expression copying, <c>init</c>-only properties,
 /// and the domain sort order from <see cref="IComparable{T}"/>.
 /// </summary>
 public sealed class TodoItemTests
@@ -47,20 +48,19 @@ public sealed class TodoItemTests
     public void Equals_ItemsWithDifferentTitle_AreNotEqual()
     {
         var first = CreateItem();
-        var second = CreateItem();
-        second.Title = "Jiný úkol";
+        var second = CreateItem() with { Title = "Jiný úkol" };
 
         Assert.NotEqual(first, second);
     }
 
-    // --- Clone ------------------------------------------------------------------
+    // --- Immutability & with-expressions ----------------------------------------
 
     [Fact]
-    public void Clone_ReturnsNewInstanceWithIdAndAllFieldsPreserved()
+    public void WithExpression_WithoutChanges_PreservesIdAndAllFields()
     {
         var original = CreateItem(priority: TodoPriority.High);
 
-        var copy = original.Clone();
+        var copy = original with { };
 
         Assert.NotSame(original, copy);
         Assert.Equal(original, copy);
@@ -77,29 +77,29 @@ public sealed class TodoItemTests
     }
 
     [Fact]
-    public void Clone_ChangingCopy_DoesNotChangeOriginal()
+    public void WithExpression_UpdatingFields_LeavesOriginalUnchanged()
     {
         var original = CreateItem();
 
-        var copy = original.Clone();
-        copy.Title = "Změněno";
-        copy.DueAtUtc = null;
+        var updated = original with { Title = "Změněno", DueAtUtc = null };
 
         Assert.Equal("Úkol", original.Title);
         Assert.NotNull(original.DueAtUtc);
+        Assert.Equal("Změněno", updated.Title);
+        Assert.Null(updated.DueAtUtc);
     }
 
     [Fact]
-    public void ICloneableClone_ReturnsEqualTodoItemWithSameId()
+    public void TodoItem_PropertiesAreInitOnly_AndDoesNotImplementICloneable()
     {
-        var original = CreateItem();
+        Assert.False(typeof(ICloneable).IsAssignableFrom(typeof(TodoItem)));
 
-        var copy = ((ICloneable)original).Clone();
-
-        var typed = Assert.IsType<TodoItem>(copy);
-        Assert.NotSame(original, typed);
-        Assert.Equal(original, typed);
-        Assert.Equal(original.Id, typed.Id);
+        foreach (var property in typeof(TodoItem).GetProperties())
+        {
+            Assert.NotNull(property.SetMethod);
+            var modifiers = property.SetMethod.ReturnParameter.GetRequiredCustomModifiers();
+            Assert.Contains(typeof(IsExternalInit), modifiers);
+        }
     }
 
     // --- CompareTo --------------------------------------------------------------

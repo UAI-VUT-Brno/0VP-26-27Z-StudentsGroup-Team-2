@@ -6,8 +6,7 @@ namespace UAI.ZeroVP.UnitTests.Data;
 
 /// <summary>
 /// Tests for the immutable <see cref="TodoItem"/> record: value equality,
-/// <c>with</c>-expression copying, <c>init</c>-only properties,
-/// and the domain sort order from <see cref="IComparable{T}"/>.
+/// <c>with</c>-expression copying and <c>init</c>-only properties.
 /// </summary>
 public sealed class TodoItemTests
 {
@@ -90,9 +89,10 @@ public sealed class TodoItemTests
     }
 
     [Fact]
-    public void TodoItem_PropertiesAreInitOnly_AndDoesNotImplementICloneable()
+    public void TodoItem_PropertiesAreInitOnly_AndDoesNotImplementICloneableOrIComparable()
     {
         Assert.False(typeof(ICloneable).IsAssignableFrom(typeof(TodoItem)));
+        Assert.False(typeof(IComparable<TodoItem>).IsAssignableFrom(typeof(TodoItem)));
 
         foreach (var property in typeof(TodoItem).GetProperties())
         {
@@ -100,59 +100,5 @@ public sealed class TodoItemTests
             var modifiers = property.SetMethod.ReturnParameter.GetRequiredCustomModifiers();
             Assert.Contains(typeof(IsExternalInit), modifiers);
         }
-    }
-
-    // --- CompareTo --------------------------------------------------------------
-
-    [Fact]
-    public void CompareTo_HigherPriority_SortsFirst()
-    {
-        var high = CreateItem(priority: TodoPriority.High, createdAtUtc: Later);
-        var low = CreateItem(priority: TodoPriority.Low, createdAtUtc: Earlier);
-
-        Assert.True(high.CompareTo(low) < 0);
-        Assert.True(low.CompareTo(high) > 0);
-    }
-
-    [Fact]
-    public void CompareTo_SamePriority_EarlierCreatedSortsFirst()
-    {
-        var earlier = CreateItem(createdAtUtc: Earlier);
-        var later = CreateItem(createdAtUtc: Later);
-
-        Assert.True(earlier.CompareTo(later) < 0);
-        Assert.True(later.CompareTo(earlier) > 0);
-    }
-
-    [Fact]
-    public void CompareTo_SamePriorityAndCreatedAt_ReturnsZero()
-    {
-        var first = CreateItem(id: Guid.NewGuid());
-        var second = CreateItem(id: Guid.NewGuid());
-
-        Assert.Equal(0, first.CompareTo(second));
-    }
-
-    [Fact]
-    public void CompareTo_Null_SortsNullFirst()
-    {
-        Assert.True(CreateItem().CompareTo(null) > 0);
-    }
-
-    [Fact]
-    public void Sort_OrdersByPriorityDescendingThenCreatedAtAscending()
-    {
-        var normalLater = CreateItem(TodoPriority.Normal, Later, Guid.NewGuid());
-        var low = CreateItem(TodoPriority.Low, Earlier, Guid.NewGuid());
-        var highLater = CreateItem(TodoPriority.High, Later, Guid.NewGuid());
-        var normalEarlier = CreateItem(TodoPriority.Normal, Earlier, Guid.NewGuid());
-        var highEarlier = CreateItem(TodoPriority.High, Earlier, Guid.NewGuid());
-        var items = new List<TodoItem> { normalLater, low, highLater, normalEarlier, highEarlier };
-
-        items.Sort();
-
-        Assert.Equal(
-            new[] { highEarlier.Id, highLater.Id, normalEarlier.Id, normalLater.Id, low.Id },
-            items.Select(item => item.Id));
     }
 }

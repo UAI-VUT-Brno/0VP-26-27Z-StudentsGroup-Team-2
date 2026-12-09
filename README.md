@@ -111,7 +111,7 @@ umí **trvale ukládat do JSON souboru**, takže úkoly přežijí restart aplik
   Když je `StorageFilePath` nastavené na `null` (např. v testech), repozitář pracuje jen v paměti.
 * **Start** (`TodoStorageHostedService.StartAsync` → `InitializeAsync`, ještě před prvním požadavkem):
   * Nejdřív se ověří, že do adresáře se souborem jde zapisovat. Když ne (např. špatná práva svazku),
-    aplikace vůbec nenastartuje a chybu zapíše do logu.
+    aplikace vůbec nenastartuje a do logu zapíše původní výjimku (`UnauthorizedAccessException` nebo `IOException`).
   * Platný soubor → načtou se z něj uložené úkoly. Ukázková data se nepřidávají.
   * Soubor chybí → začíná se načisto, vloží se 18 ukázkových úkolů (pokud `SeedSampleData: true`)
     a hned se zapíše výchozí soubor.

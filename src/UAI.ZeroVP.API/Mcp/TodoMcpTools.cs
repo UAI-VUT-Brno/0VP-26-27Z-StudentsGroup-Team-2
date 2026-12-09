@@ -19,8 +19,12 @@ public sealed class TodoMcpTools
     private readonly ITodoRepository _repository;
 
     /// <summary>Creates the tools with the repository from the DI container.</summary>
+    /// <param name="repository">Task storage repository.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="repository"/> is <c>null</c>.</exception>
     public TodoMcpTools(ITodoRepository repository)
     {
+        ArgumentNullException.ThrowIfNull(repository);
+
         _repository = repository;
     }
 

@@ -37,20 +37,20 @@ public sealed class TodoMcpTools
         [Description("Return only tasks of this user (e.g. \"alice\"); omit for tasks of all users.")] string? userId = null,
         CancellationToken cancellationToken = default)
     {
-        var status = TodoStatusFilterMapping.FromIsCompleted(isCompleted);
+        TodoStatus? status = TodoStatusMapping.FromIsCompleted(isCompleted);
 
         IReadOnlyList<TodoItem> items;
         if (!string.IsNullOrWhiteSpace(userId))
         {
             items = await _repository.GetByUserIdAsync(userId.Trim(), status, cancellationToken);
         }
-        else if (status == TodoStatusFilter.All)
+        else if (status is null)
         {
             items = await _repository.GetAllAsync(cancellationToken);
         }
         else
         {
-            items = await _repository.GetByStatusAsync(status, cancellationToken);
+            items = await _repository.GetByStatusAsync(status.Value, cancellationToken);
         }
 
         return items.Select(item => item.ToDto()).ToList();

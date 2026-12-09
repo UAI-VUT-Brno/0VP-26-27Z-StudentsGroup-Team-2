@@ -51,20 +51,20 @@ public sealed class TodosController : ControllerBase
         [FromQuery] string? userId,
         CancellationToken cancellationToken)
     {
-        var status = TodoStatusFilterMapping.FromIsCompleted(isCompleted);
+        TodoStatus? status = TodoStatusMapping.FromIsCompleted(isCompleted);
 
         IReadOnlyList<TodoItem> items;
         if (!string.IsNullOrWhiteSpace(userId))
         {
             items = await _repository.GetByUserIdAsync(userId.Trim(), status, cancellationToken);
         }
-        else if (status == TodoStatusFilter.All)
+        else if (status is null)
         {
             items = await _repository.GetAllAsync(cancellationToken);
         }
         else
         {
-            items = await _repository.GetByStatusAsync(status, cancellationToken);
+            items = await _repository.GetByStatusAsync(status.Value, cancellationToken);
         }
 
         return Ok(items.Select(item => item.ToDto()).ToList());
@@ -158,15 +158,15 @@ public sealed class TodosController : ControllerBase
             return NotFoundTodo(id);
         }
 
-        request.ApplyTo(entity, _timeProvider.GetUtcNow());
+        var updatedEntity = request.ApplyTo(entity, _timeProvider.GetUtcNow());
 
-        bool updated = await _repository.UpdateAsync(entity, cancellationToken);
+        bool updated = await _repository.UpdateAsync(updatedEntity, cancellationToken);
         if (updated is false)
         {
             return NotFoundTodo(id);
         }
 
-        return Ok(entity.ToDto());
+        return Ok(updatedEntity.ToDto());
     }
 
     /// <summary>Označí úkol za dokončený.</summary>
@@ -186,15 +186,15 @@ public sealed class TodosController : ControllerBase
             return NotFoundTodo(id);
         }
 
-        entity.SetCompletionState(isCompleted: true, _timeProvider.GetUtcNow());
+        var completedEntity = entity.SetCompletionState(isCompleted: true, _timeProvider.GetUtcNow());
 
-        bool updated = await _repository.UpdateAsync(entity, cancellationToken);
+        bool updated = await _repository.UpdateAsync(completedEntity, cancellationToken);
         if (updated is false)
         {
             return NotFoundTodo(id);
         }
 
-        return Ok(entity.ToDto());
+        return Ok(completedEntity.ToDto());
     }
 
     /// <summary>Smaže úkol.</summary>

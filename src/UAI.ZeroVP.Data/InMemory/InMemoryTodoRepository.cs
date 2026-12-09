@@ -1,5 +1,4 @@
-﻿using System.Collections.Concurrent;
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -15,7 +14,8 @@ namespace UAI.ZeroVP.Data.InMemory;
 /// <para>
 /// Without <see cref="InMemoryTodoOptions.StorageFilePath"/> the data lives only inside the running
 /// process: stopping the container (or just restarting the application) loses it, and every
-/// replica has its own independent set of tasks.
+/// replica has its own independent set of tasks. Every operation still takes the in-process lock
+/// (<see cref="SemaphoreSlim"/>), so the tasks are only read and changed by one request at a time.
 /// </para>
 /// <para>
 /// With <see cref="InMemoryTodoOptions.StorageFilePath"/> set, the JSON file is the source of truth
@@ -47,7 +47,12 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     private static readonly TimeSpan LockFileTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan LockFileRetryInterval = TimeSpan.FromMilliseconds(25);
 
-    private readonly ConcurrentDictionary<Guid, TodoItem> _items = new();
+    /// <summary>
+    /// Tasks keyed by <see cref="TodoItem.Id"/>. The key gives O(1) lookup for GET, PUT and DELETE
+    /// by ID and makes duplicate IDs easy to detect. A plain <see cref="Dictionary{TKey, TValue}"/>
+    /// is enough: it is only read or changed while <see cref="_storageLock"/> is held.
+    /// </summary>
+    private readonly Dictionary<Guid, TodoItem> _items = new();
     private readonly SemaphoreSlim _storageLock = new(1, 1);
     private readonly InMemoryTodoOptions _options;
     private readonly TimeProvider _timeProvider;
@@ -109,7 +114,10 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         {
             if (_options.SeedSampleData)
             {
-                Seed(_items);
+                await using (await AcquireLockAsync(cancellationToken))
+                {
+                    Seed(_items);
+                }
             }
 
             _isInitialized = true;
@@ -128,7 +136,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
             }
             else
             {
-                var initial = new ConcurrentDictionary<Guid, TodoItem>();
+                var initial = new Dictionary<Guid, TodoItem>();
                 if (_options.SeedSampleData)
                 {
                     Seed(initial);
@@ -180,14 +188,9 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (_storageFilePath is null)
+        await using (await AcquireLockAsync(cancellationToken))
         {
-            return ToSortedList(_items.Values);
-        }
-
-        await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
-        {
-            await ReloadAsync(_storageFilePath, cancellationToken);
+            await ReloadFromFileAsync(cancellationToken);
             return ToSortedList(_items.Values);
         }
     }
@@ -198,14 +201,9 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         EnsureDefined(status);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (_storageFilePath is null)
+        await using (await AcquireLockAsync(cancellationToken))
         {
-            return ToSortedList(_items.Values.Where(item => MatchesStatus(item, status)));
-        }
-
-        await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
-        {
-            await ReloadAsync(_storageFilePath, cancellationToken);
+            await ReloadFromFileAsync(cancellationToken);
             return ToSortedList(_items.Values.Where(item => MatchesStatus(item, status)));
         }
     }
@@ -221,14 +219,9 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (_storageFilePath is null)
+        await using (await AcquireLockAsync(cancellationToken))
         {
-            return FilterByUserAndStatus(_items.Values, userId, status);
-        }
-
-        await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
-        {
-            await ReloadAsync(_storageFilePath, cancellationToken);
+            await ReloadFromFileAsync(cancellationToken);
             return FilterByUserAndStatus(_items.Values, userId, status);
         }
     }
@@ -238,26 +231,10 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (_storageFilePath is null)
+        await using (await AcquireLockAsync(cancellationToken))
         {
-            if (!_items.TryGetValue(id, out var item))
-            {
-                return null;
-            }
-
-            return item;
-        }
-
-        await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
-        {
-            await ReloadAsync(_storageFilePath, cancellationToken);
-
-            if (!_items.TryGetValue(id, out var item))
-            {
-                return null;
-            }
-
-            return item;
+            await ReloadFromFileAsync(cancellationToken);
+            return _items.GetValueOrDefault(id);
         }
     }
 
@@ -267,28 +244,18 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         EnsureValidItem(item, nameof(item));
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (_storageFilePath is null)
+        await using (await AcquireLockAsync(cancellationToken))
         {
-            if (!_items.TryAdd(item.Id, item))
+            await ReloadFromFileAsync(cancellationToken);
+
+            if (_items.ContainsKey(item.Id))
             {
                 throw new InvalidOperationException($"Task with ID {item.Id} already exists.");
             }
 
-            return item;
-        }
-
-        await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
-        {
-            await ReloadAsync(_storageFilePath, cancellationToken);
-
-            var working = new ConcurrentDictionary<Guid, TodoItem>(_items);
-            if (!working.TryAdd(item.Id, item))
-            {
-                throw new InvalidOperationException($"Task with ID {item.Id} already exists.");
-            }
-
-            await WriteFileAsync(_storageFilePath, working.Values, cancellationToken);
-            ReplaceItems(working.Values);
+            // Disk first, then memory: when the write fails, _items stays unchanged.
+            await PersistAsync(_items.Values.Append(item), cancellationToken);
+            _items.Add(item.Id, item);
             return item;
         }
     }
@@ -299,28 +266,33 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         ArgumentNullException.ThrowIfNull(items);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var toStore = ValidateAndCopyBatch(items);
+        var toStore = ValidateBatch(items);
 
-        if (_storageFilePath is null)
+        await using (await AcquireLockAsync(cancellationToken))
         {
-            return AddBatchOrRollback(_items, toStore);
-        }
-
-        await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
-        {
-            await ReloadAsync(_storageFilePath, cancellationToken);
+            await ReloadFromFileAsync(cancellationToken);
 
             if (toStore.Count == 0)
             {
                 return Array.Empty<TodoItem>();
             }
 
-            var working = new ConcurrentDictionary<Guid, TodoItem>(_items);
-            var added = AddBatchOrRollback(working, toStore);
+            // All IDs are checked before anything is written, so the batch is stored whole or not at all.
+            foreach (var item in toStore)
+            {
+                if (_items.ContainsKey(item.Id))
+                {
+                    throw new InvalidOperationException($"Task with ID {item.Id} already exists.");
+                }
+            }
 
-            await WriteFileAsync(_storageFilePath, working.Values, cancellationToken);
-            ReplaceItems(working.Values);
-            return added;
+            await PersistAsync(_items.Values.Concat(toStore), cancellationToken);
+            foreach (var item in toStore)
+            {
+                _items.Add(item.Id, item);
+            }
+
+            return toStore;
         }
     }
 
@@ -330,23 +302,17 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         EnsureValidItem(item, nameof(item));
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (_storageFilePath is null)
+        await using (await AcquireLockAsync(cancellationToken))
         {
-            return TryReplaceExisting(_items, item);
-        }
+            await ReloadFromFileAsync(cancellationToken);
 
-        await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
-        {
-            await ReloadAsync(_storageFilePath, cancellationToken);
-
-            var working = new ConcurrentDictionary<Guid, TodoItem>(_items);
-            if (!TryReplaceExisting(working, item))
+            if (!_items.ContainsKey(item.Id))
             {
                 return false;
             }
 
-            await WriteFileAsync(_storageFilePath, working.Values, cancellationToken);
-            ReplaceItems(working.Values);
+            await PersistAsync(_items.Values.Select(existing => existing.Id == item.Id ? item : existing), cancellationToken);
+            _items[item.Id] = item;
             return true;
         }
     }
@@ -356,23 +322,17 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (_storageFilePath is null)
+        await using (await AcquireLockAsync(cancellationToken))
         {
-            return _items.TryRemove(id, out _);
-        }
+            await ReloadFromFileAsync(cancellationToken);
 
-        await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
-        {
-            await ReloadAsync(_storageFilePath, cancellationToken);
-
-            var working = new ConcurrentDictionary<Guid, TodoItem>(_items);
-            if (!working.TryRemove(id, out _))
+            if (!_items.ContainsKey(id))
             {
                 return false;
             }
 
-            await WriteFileAsync(_storageFilePath, working.Values, cancellationToken);
-            ReplaceItems(working.Values);
+            await PersistAsync(_items.Values.Where(existing => existing.Id != id), cancellationToken);
+            _items.Remove(id);
             return true;
         }
     }
@@ -382,14 +342,9 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (_storageFilePath is null)
+        await using (await AcquireLockAsync(cancellationToken))
         {
-            return _items.Count;
-        }
-
-        await using (await AcquireStorageLockAsync(_storageFilePath, cancellationToken))
-        {
-            await ReloadAsync(_storageFilePath, cancellationToken);
+            await ReloadFromFileAsync(cancellationToken);
             return _items.Count;
         }
     }
@@ -409,7 +364,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         }
     }
 
-    private static List<TodoItem> ValidateAndCopyBatch(IReadOnlyCollection<TodoItem> items)
+    private static List<TodoItem> ValidateBatch(IReadOnlyCollection<TodoItem> items)
     {
         var seenIds = new HashSet<Guid>(items.Count);
         var toStore = new List<TodoItem>(items.Count);
@@ -437,51 +392,37 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         return toStore;
     }
 
-    private static IReadOnlyList<TodoItem> AddBatchOrRollback(ConcurrentDictionary<Guid, TodoItem> target, IReadOnlyList<TodoItem> toStore)
+    /// <summary>
+    /// Takes the in-process lock and, when a storage file is configured, also the cross-process lock file.
+    /// Dispose the result to release them.
+    /// </summary>
+    private async Task<StorageLock> AcquireLockAsync(CancellationToken cancellationToken)
     {
-        if (toStore.Count == 0)
+        if (_storageFilePath is not null)
         {
-            return Array.Empty<TodoItem>();
+            return await AcquireStorageLockAsync(_storageFilePath, cancellationToken);
         }
 
-        // Items are inserted one by one. If an Id already exists (e.g. another thread
-        // added it in the meantime), everything this batch has added is removed again,
-        // so only part of the repetitions is never stored.
-        var added = new List<TodoItem>(toStore.Count);
-        foreach (var stored in toStore)
-        {
-            if (!target.TryAdd(stored.Id, stored))
-            {
-                foreach (var rollback in added)
-                {
-                    target.TryRemove(rollback.Id, out _);
-                }
-
-                throw new InvalidOperationException($"Task with ID {stored.Id} already exists.");
-            }
-
-            added.Add(stored);
-        }
-
-        return added;
+        await _storageLock.WaitAsync(cancellationToken);
+        return new StorageLock(_storageLock, lockFile: null);
     }
 
-    private static bool TryReplaceExisting(ConcurrentDictionary<Guid, TodoItem> target, TodoItem replacement)
+    /// <summary>Reloads the tasks from the storage file; does nothing without a storage file.</summary>
+    private async Task ReloadFromFileAsync(CancellationToken cancellationToken)
     {
-        // TryUpdate compares the stored value with the one just read (TodoItem is a record,
-        // so the comparison is by value). If another thread has changed it in the meantime,
-        // the comparison fails and the item is read again.
-        // Without this loop a concurrent write would return false (404 "task not found")
-        // although the task exists. The last writer wins.
-        while (target.TryGetValue(replacement.Id, out var existing))
+        if (_storageFilePath is not null)
         {
-            if (target.TryUpdate(replacement.Id, replacement, existing))
-            {
-                return true;
-            }
+            await ReloadAsync(_storageFilePath, cancellationToken);
         }
+    }
 
-        return false;
+    /// <summary>Writes the given tasks to the storage file; does nothing without a storage file.</summary>
+    private async Task PersistAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken)
+    {
+        if (_storageFilePath is not null)
+        {
+            await WriteFileAsync(_storageFilePath, items, cancellationToken);
+        }
     }
 
     // --- Storage file -------------------------------------------------------------
@@ -693,14 +634,20 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         }
     }
 
-    /// <summary>Holds both storage locks; disposing releases the lock file first and then the semaphore.</summary>
-    private sealed class StorageLock(SemaphoreSlim semaphore, FileStream lockFile) : IAsyncDisposable
+    /// <summary>
+    /// Holds the storage locks; disposing releases the lock file first (when one is used) and then the semaphore.
+    /// Without a storage file there is no lock file and only the semaphore is held.
+    /// </summary>
+    private sealed class StorageLock(SemaphoreSlim semaphore, FileStream? lockFile) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {
             try
             {
-                await lockFile.DisposeAsync();
+                if (lockFile is not null)
+                {
+                    await lockFile.DisposeAsync();
+                }
             }
             finally
             {
@@ -744,7 +691,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// several users including the shared owner <c>team</c>, open and closed tasks for each of them,
     /// all priorities, and tasks with and without a due date (including an overdue one).
     /// </summary>
-    private void Seed(ConcurrentDictionary<Guid, TodoItem> target)
+    private void Seed(Dictionary<Guid, TodoItem> target)
     {
         var now = _timeProvider.GetUtcNow();
 

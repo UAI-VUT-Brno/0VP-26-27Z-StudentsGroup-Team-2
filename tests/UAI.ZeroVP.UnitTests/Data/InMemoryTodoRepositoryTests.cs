@@ -209,8 +209,9 @@ public sealed class InMemoryTodoRepositoryTests
     [Fact]
     public async Task AddAsync_WithoutStorageFile_InParallel_LosesNoTask()
     {
-        // Without a storage file the tasks live only in a Dictionary guarded by the in-process lock;
-        // parallel requests must still not lose or corrupt any task.
+        // Smoke test: without a storage file the tasks live only in a Dictionary guarded by the in-process lock,
+        // and parallel requests must not lose or corrupt any task. A missing lock would corrupt the Dictionary
+        // only by chance, so this test cannot prove on its own that the lock is taken.
         const int taskCount = 200;
         var repository = CreateEmptyRepository();
         await repository.InitializeAsync();

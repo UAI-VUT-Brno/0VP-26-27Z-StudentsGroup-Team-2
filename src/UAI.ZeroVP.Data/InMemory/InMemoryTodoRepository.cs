@@ -447,10 +447,8 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
     private void ReplaceItems(IEnumerable<TodoItem> items)
     {
-        var snapshot = items.ToList();
-
         _items.Clear();
-        foreach (var item in snapshot)
+        foreach (var item in items)
         {
             _items[item.Id] = item;
         }

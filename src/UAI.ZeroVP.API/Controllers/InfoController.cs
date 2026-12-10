@@ -56,9 +56,8 @@ public sealed class InfoController : ControllerBase
     [ProducesResponseType(typeof(InstanceInfoDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<InstanceInfoDto>> Get(CancellationToken cancellationToken)
     {
-        var configuredInstanceId = _configuration["InstanceId"]
-            ?? Environment.GetEnvironmentVariable("InstanceId")
-            ?? Environment.GetEnvironmentVariable("INSTANCE_ID");
+        // Proměnnou prostředí InstanceId (compose.yaml, launchSettings.json) už obsahuje konfigurace.
+        var configuredInstanceId = _configuration["InstanceId"];
 
         var machineName = Environment.MachineName;
         var instanceId = !string.IsNullOrWhiteSpace(configuredInstanceId)

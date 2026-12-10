@@ -8,9 +8,9 @@ using UAI.ZeroVP.Data.InMemory;
 using Serilog;
 using Serilog.Events;
 
-// Logy ukladame do uzivatelskych dat aplikace: C:\Users\<Username>\AppData\Local\UAI.ZeroVP\logs
-// (standardni misto pro runtime data, neni potreba admin prav). Na Linuxu/v kontejneru
-// to odpovida ~/.local/share/UAI.ZeroVP/logs; kdyz slozku nelze urcit, zustane vedle aplikace.
+// Logy ukládáme do uživatelských dat aplikace: C:\Users\<Username>\AppData\Local\UAI.ZeroVP\logs
+// (standardní místo pro runtime data, není potřeba admin práv). Na Linuxu/v kontejneru
+// to odpovídá ~/.local/share/UAI.ZeroVP/logs; když složku nelze určit, zůstane vedle aplikace.
 var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 var logDirectory = string.IsNullOrEmpty(localAppData)
     ? Path.Combine(AppContext.BaseDirectory, "logs")
@@ -19,19 +19,15 @@ var logDirectory = string.IsNullOrEmpty(localAppData)
 Log.Logger = new LoggerConfiguration()
     // Zaznamenává zprávy od úrovně 'Information' výše (Info, Warning, Error, Fatal).
     .MinimumLevel.Information()
-    // globalne zaznamenavame zpravu od urovne 'Information', ale pro tento framework az od urovne Warning (Warning, Error, Fatal)
+    // Zprávy samotného ASP.NET Core až od úrovně Warning, jinak by zahltily log.
     .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
     // Umožňuje automaticky připojovat k záznamům dynamická metadata
     .Enrich.FromLogContext()
-    // Vypis do terminalu
     .WriteTo.Console()
-    // Zapis do souboru v logDirectory
     .WriteTo.File(
-        // umisteni cilove slozky
         path: Path.Combine(logDirectory, "app-.log"),
-        // kazdy den o se vytvori novy soubor pro logs
+        // Každý den nový soubor; Serilog doplní datum do názvu (app-20261210.log).
         rollingInterval: RollingInterval.Day,
-        // presna struktura 
         outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [Event: {SourceContext}] Result: {Message:lj}{NewLine}{Exception}")
     .CreateLogger();
 
@@ -125,7 +121,7 @@ try
     app.UseExceptionHandler();
     app.UseStatusCodePages();
 
-    // Tento řádek zachytí veškeré aktivity na API:
+    // Jeden souhrnný záznam v logu za každý HTTP požadavek.
     app.UseSerilogRequestLogging(options =>
     {
         options.MessageTemplate = "HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms";
@@ -162,7 +158,6 @@ try
 }
 catch (Exception ex)
 {
-    // zaznamenani fatalni chyby pri startu
     Log.ForContext("SourceContext", "Program").Fatal(ex, "Aplikace selhala při startu");
     throw;
 }

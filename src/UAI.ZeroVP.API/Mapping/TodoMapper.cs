@@ -31,7 +31,7 @@ public static class TodoMapper
     {
         Id = Guid.NewGuid(),
         Title = request.Title.Trim(),
-        Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
+        Description = NormalizeDescription(request.Description),
         Priority = request.Priority,
         IsCompleted = false,
         CreatedAtUtc = nowUtc,
@@ -52,7 +52,7 @@ public static class TodoMapper
         var firstDueAtUtc = (request.FirstDueAtUtc
             ?? throw new ArgumentException("FirstDueAtUtc je povinné.", nameof(request))).ToUniversalTime();
         var title = request.Title.Trim();
-        var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+        var description = NormalizeDescription(request.Description);
         var userId = request.UserId.Trim();
 
         return Enumerable.Range(0, request.RepeatCount + 1)
@@ -88,7 +88,7 @@ public static class TodoMapper
         return (entity with
         {
             Title = request.Title.Trim(),
-            Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
+            Description = NormalizeDescription(request.Description),
             Priority = request.Priority,
             DueAtUtc = request.DueAtUtc?.ToUniversalTime(),
             UserId = request.UserId.Trim()
@@ -121,4 +121,8 @@ public static class TodoMapper
             UpdatedAtUtc = nowUtc
         };
     }
+
+    /// <summary>Ořízne popis; prázdný nebo jen z mezer uloží jako <c>null</c>.</summary>
+    private static string? NormalizeDescription(string? description) =>
+        string.IsNullOrWhiteSpace(description) ? null : description.Trim();
 }

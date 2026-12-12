@@ -206,6 +206,25 @@ public sealed class InMemoryTodoRepositoryTests
         Assert.Null(await repository.GetByIdAsync(Guid.NewGuid()));
     }
 
+    [Fact]
+    public async Task AddAsync_WithoutStorageFile_InParallel_LosesNoTask()
+    {
+        // Smoke test: without a storage file the tasks live only in a Dictionary guarded by the in-process lock,
+        // and parallel requests must not lose or corrupt any task. A missing lock would corrupt the Dictionary
+        // only by chance, so this test cannot prove on its own that the lock is taken.
+        const int taskCount = 200;
+        var repository = CreateEmptyRepository();
+        await repository.InitializeAsync();
+        var items = Enumerable.Range(0, taskCount).Select(i => CreateItem($"Úkol {i}")).ToList();
+
+        await Task.WhenAll(items.Select(item => Task.Run(async () => await repository.AddAsync(item))));
+
+        Assert.Equal(taskCount, await repository.CountAsync());
+        Assert.Equal(
+            items.Select(item => item.Id).Order(),
+            (await repository.GetAllAsync()).Select(item => item.Id).Order());
+    }
+
     // --- Validace Guid a neměnnost uložených záznamů ---------------------------
 
     [Fact]

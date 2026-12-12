@@ -97,7 +97,7 @@ Kontrolery i MCP nástroje znají jen rozhraní `ITodoRepository`. Výměna úlo
 
 ## Úložiště dat a perzistence
 
-Úložiště `InMemoryTodoRepository` drží úkoly v operační paměti (`ConcurrentDictionary`) a navíc je
+Úložiště `InMemoryTodoRepository` drží úkoly v operační paměti (`Dictionary` chráněný zámkem `SemaphoreSlim`) a navíc je
 umí **trvale ukládat do JSON souboru**, takže úkoly přežijí restart aplikace i kontejneru.
 
 * **Cesta k souboru** (`appsettings.json`):

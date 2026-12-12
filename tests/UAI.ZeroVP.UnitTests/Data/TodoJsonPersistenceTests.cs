@@ -375,6 +375,42 @@ public sealed class TodoJsonPersistenceTests : IDisposable
         Assert.Equal(1, await repository.CountAsync());
     }
 
+    [Theory]
+    [InlineData("add")]
+    [InlineData("addRange")]
+    [InlineData("update")]
+    [InlineData("delete")]
+    public async Task FailedDiskWrite_LeavesTasksInMemoryUnchanged(string operation)
+    {
+        var repository = await CreateInitializedRepositoryAsync();
+        var kept = CreateItem("Kept");
+        await repository.AddAsync(kept);
+
+        // Without the storage file the tasks in memory are used as they are (no reload), and a directory
+        // standing where the temporary file should be created makes the next write fail.
+        File.Delete(StorageFilePath);
+        var blocker = Directory.CreateDirectory($"{StorageFilePath}.tmp");
+
+        Func<Task> write = operation switch
+        {
+            "add" => async () => await repository.AddAsync(CreateItem("Lost")),
+            "addRange" => async () => await repository.AddRangeAsync([CreateItem("Lost 1"), CreateItem("Lost 2")]),
+            "update" => async () => await repository.UpdateAsync(kept with { Title = "Lost change" }),
+            "delete" => async () => await repository.DeleteAsync(kept.Id),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+
+        var exception = await Assert.ThrowsAnyAsync<Exception>(write);
+        Assert.True(exception is UnauthorizedAccessException or IOException, $"Unexpected {exception.GetType()}.");
+
+        blocker.Delete();
+        var remaining = Assert.Single(await repository.GetAllAsync());
+        Assert.Equal(kept, remaining);
+
+        await repository.SaveToFileAsync();
+        Assert.Equal(1, CountTasksInFile());
+    }
+
     [Fact]
     public async Task WrittenFile_IsReadableJson_WithEnumsAsStrings()
     {

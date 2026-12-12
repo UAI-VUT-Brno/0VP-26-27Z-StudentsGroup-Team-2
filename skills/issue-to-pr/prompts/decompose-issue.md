@@ -36,7 +36,7 @@ Work through these steps in order. For each one, open the relevant files first; 
    - new or changed `TodoItem` properties → walk the 6-step checklist of section 2 of the rules
      (immutable `init`-only `TodoItem`, `TodoItemDto`, request DTOs, all four `TodoMapper` methods with `with` expressions, Fail-Fast JSON persistence, seed data);
    - new or changed `ITodoRepository` methods → `<exception>` XML docs, direct `async`/`await` `ValueTask` implementation in `InMemoryTodoRepository`
-     (no generic `MutateAsync<T>`/`ReadAsync<T>` wrappers or cloning), `Guid.Empty` validation, concurrency (`TryUpdate` loop, all-or-nothing batches);
+     (no generic `MutateAsync<T>`/`ReadAsync<T>` wrappers or cloning), `Guid.Empty` validation, concurrency (every `_items` access under the storage lock, all-or-nothing batches);
    - JSON persistence: Fail-Fast `List<TodoItem>` deserialization (corrupted or invalid files throw `JsonException` without overwriting; missing files start fresh).
 5. **MCP impact.** Does `TodoMcpTools` need a new or changed read-only tool or parameter?
    If the tool count changes, `McpServerIntegrationTests` must be updated. Write `none` otherwise.

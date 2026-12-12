@@ -51,7 +51,7 @@ src/
    ├─ Middleware/                   ResponseTimeMiddleware
    └─ Runtime/                      ApplicationRuntimeInfo (verze API, čas startu)
 tests/
-├─ UAI.ZeroVP.UnitTests/            xUnit + Moq – unit a integrační testy (254 testů)
+├─ UAI.ZeroVP.UnitTests/            xUnit + Moq – unit a integrační testy (255 testů)
 │  ├─ Controllers/                  testy kontrolerů
 │  ├─ Data/                         repozitář a JSON perzistence
 │  ├─ Mapping/                      TodoMapper, validace DTO, úkoly uživatele
@@ -320,7 +320,7 @@ nastavení VS Code/GitHub Copilot a Antigravity a poznámka ke škálování.
 
 ### Unit a integrační testy
 
-Projekt `tests/UAI.ZeroVP.UnitTests` (xUnit, Moq) obsahuje **254 testů**: repozitář, JSON perzistenci,
+Projekt `tests/UAI.ZeroVP.UnitTests` (xUnit, Moq) obsahuje **255 testů**: repozitář, JSON perzistenci,
 mapování, kontrolery, middleware, MCP nástroje a integrační testy endpointu `/mcp`.
 
 ```bash
@@ -367,7 +367,7 @@ a `fix/**` a u každého pull requestu do `main`. Na `ubuntu-latest` s .NET `10.
 1. `dotnet restore` s cachováním NuGet balíčků,
 2. **bezpečnostní kontrolu** zranitelných balíčků (`dotnet list ... package --vulnerable --include-transitive`); nalezená zranitelnost shodí běh,
 3. `dotnet build` v Release,
-4. `dotnet test` v Release – všech 254 testů.
+4. `dotnet test` v Release – všech 255 testů.
 
 Novější push do stejné větve zruší starší, ještě běžící běh.
 

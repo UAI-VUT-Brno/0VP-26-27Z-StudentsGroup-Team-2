@@ -3,7 +3,6 @@ using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using UAI.ZeroVP.API.Mapping;
 using UAI.ZeroVP.Data.Abstractions;
-using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.DTO.Responses;
 
 namespace UAI.ZeroVP.API.Mcp;
@@ -41,21 +40,7 @@ public sealed class TodoMcpTools
         [Description("Return only tasks of this user (e.g. \"alice\"); omit for tasks of all users.")] string? userId = null,
         CancellationToken cancellationToken = default)
     {
-        TodoStatus? status = TodoStatusMapping.FromIsCompleted(isCompleted);
-
-        IReadOnlyList<TodoItem> items;
-        if (!string.IsNullOrWhiteSpace(userId))
-        {
-            items = await _repository.GetByUserIdAsync(userId.Trim(), status, cancellationToken);
-        }
-        else if (status is null)
-        {
-            items = await _repository.GetAllAsync(cancellationToken);
-        }
-        else
-        {
-            items = await _repository.GetByStatusAsync(status.Value, cancellationToken);
-        }
+        var items = await _repository.ListAsync(isCompleted, userId, cancellationToken);
 
         return items.Select(item => item.ToDto()).ToList();
     }

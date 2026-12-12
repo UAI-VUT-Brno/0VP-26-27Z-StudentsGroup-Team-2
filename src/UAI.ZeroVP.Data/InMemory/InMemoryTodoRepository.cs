@@ -547,6 +547,8 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// </summary>
     private async Task WriteFileAsync(string path, IEnumerable<TodoItem> items, CancellationToken cancellationToken)
     {
+        // Order inside the file only (oldest first, stable diffs of todos.json); the order returned
+        // by the API is defined separately in ToSortedList.
         var ordered = items
             .OrderBy(item => item.CreatedAtUtc)
             .ThenBy(item => item.Id)
@@ -661,9 +663,17 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
             StringComparer.Ordinal.Equals(item.UserId, userId)
             && (status is null || MatchesStatus(item, status.Value))));
 
+    /// <summary>
+    /// The only definition of the order in which tasks are returned (REST and MCP): <see cref="TodoItem.Priority"/>
+    /// descending, then <see cref="TodoItem.CreatedAtUtc"/> ascending (oldest first), then <see cref="TodoItem.Id"/>,
+    /// so tasks with the same priority and creation time always come back in the same order.
+    /// The list is sorted on every read. That is fine for the expected number of tasks;
+    /// a large data set would need paging or a database index instead.
+    /// </summary>
     private static IReadOnlyList<TodoItem> ToSortedList(IEnumerable<TodoItem> items) => items
         .OrderByDescending(item => item.Priority)
         .ThenBy(item => item.CreatedAtUtc)
+        .ThenBy(item => item.Id)
         .ToList();
 
     private static bool MatchesStatus(TodoItem item, TodoStatus status) => status switch

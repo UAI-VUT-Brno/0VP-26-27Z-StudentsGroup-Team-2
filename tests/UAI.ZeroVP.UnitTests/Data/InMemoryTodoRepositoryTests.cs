@@ -362,6 +362,28 @@ public sealed class InMemoryTodoRepositoryTests
         Assert.Equal(new[] { "High starší", "High novější", "Normal", "Low" }, titles);
     }
 
+    [Fact]
+    public async Task GetAllAsync_SamePriorityAndCreationTime_OrdersById()
+    {
+        var repository = CreateEmptyRepository();
+        var created = new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
+        var ids = new[]
+        {
+            new Guid("33333333-3333-3333-3333-333333333333"),
+            new Guid("11111111-1111-1111-1111-111111111111"),
+            new Guid("22222222-2222-2222-2222-222222222222")
+        };
+
+        foreach (var id in ids)
+        {
+            await repository.AddAsync(CreateItem(createdAtUtc: created) with { Id = id });
+        }
+
+        var returned = (await repository.GetAllAsync()).Select(item => item.Id);
+
+        Assert.Equal(ids.Order(), returned);
+    }
+
     // --- Aktualizace ---------------------------------------------------------------
 
     [Fact]

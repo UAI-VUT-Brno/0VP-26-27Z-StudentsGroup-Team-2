@@ -58,7 +58,7 @@ whenever the diff context is not enough. Cite every finding as `File:line` in th
 
 ### Dimension 2 – C# & .NET 10 Code Quality
 
-- [ ] Every new or changed `TodoItem` property walks all six steps of `SOUL.md` §3.1: XML doc on non-sealed immutable `record TodoItem : IComparable<TodoItem>` (`{ get; init; }` on all properties, no `ICloneable` or `Clone()`), `TodoItemDto`,
+- [ ] Every new or changed `TodoItem` property walks all six steps of `SOUL.md` §3.1: XML doc on non-sealed immutable `record TodoItem` without `IComparable<TodoItem>` (`{ get; init; }` on all properties, no `ICloneable` or `Clone()`), `TodoItemDto`,
       request DTOs with DataAnnotations (including optional `DueAtUtc` on `Create`/`Update`) and required `UserId`, all four `TodoMapper` methods (`ToDto`, `ToEntity`, `ToEntities`, `ApplyTo` — with `ApplyTo` and `SetCompletionState` using `with` expressions),
       Fail-Fast `List<TodoItem>` JSON persistence (`JsonException` on corrupted/invalid files without overwriting; no `List<TodoItem?>` or legacy `"team"` `userId` backfill), seed kept at exactly **18** items, all with an owner.
 - [ ] Zero `DateTimeOffset.UtcNow`, `DateTime.UtcNow` or `DateTime.Now` in `src/`; time comes from `TimeProvider` or `nowUtc`.
